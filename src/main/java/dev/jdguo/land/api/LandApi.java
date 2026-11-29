@@ -32,12 +32,21 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
 public final class LandApi {
    private static final Map<ClaimMap, LandApi.OwnerIndex> OWNER_INDEXES = new WeakHashMap<>();
    private static volatile LandApi.WarCapture warCapture;
+   private static volatile OfflineBotSaveProof offlineBotSaveProof;
+
+   /** Registers a verifier for observed fake-player saves. Does not grant any capture right. */
+   public static synchronized boolean registerOfflineBotSaveProof(OfflineBotSaveProof proof) {
+      if (proof == null || offlineBotSaveProof != null) return false;
+      offlineBotSaveProof = proof;
+      return true;
+   }
    private static volatile BeforeOwnerChange beforeOwnerChange;
    private static volatile AfterOwnerChange afterOwnerChange;
 
@@ -234,9 +243,8 @@ public final class LandApi {
                BeforeOwnerChange before = beforeOwnerChange;
                if (before == null || after == null) return "rejected:owner_change_hook";
 
-               ServerPlayerEntity var11 = var6.getPlayerManager().getPlayer(var3);
-               if (!verifiedCaptureBot(var6, var11)) {
-                  return "rejected:prior_owner_not_live_bot";
+               if (!verifiedCapturePriorOwner(var6, var3)) {
+                  return "rejected:prior_owner_identity";
                }
 
                if (!var3.equals(getClaimOwner(var1, var7))) {
@@ -253,17 +261,19 @@ public final class LandApi {
                   return "rejected:proof";
                }
 
-               if (verifiedCaptureBot(var6, var11)
-                  && var0.getWorld() == var1
-                  && var0.isAlive()
-                  && var6.getPlayerManager().getPlayer(var0.getUuid()) == var0
-                  && var3.equals(getClaimOwner(var1, var7))) {
+               BooleanSupplier sameScope = () -> verifiedCapturePriorOwner(var6, var3)
+                     && var0.getWorld() == var1 && var0.isAlive()
+                     && var6.getPlayerManager().getPlayer(var0.getUuid()) == var0
+                     && var3.equals(getClaimOwner(var1, var7));
+               if (sameScope.getAsBoolean()) {
                   UUID winner = var0.getUuid();
+                  // Revalidate BotMod's signed/live conquest proof before staging the work fence:
+                  // BotMod deliberately denies terrain work on parcels once they are fenced.
                   CapturePermit permit = new CapturePermit(var3, winner, var0.getGameProfile().getName(), var8, var13, var4,
-                     () -> before.onOwnerChange(var6, var8.dimension(), var8.chunkX(), var8.chunkZ(), var3, winner, var4)
-                        && verifiedCaptureBot(var6, var11) && var0.getWorld() == var1 && var0.isAlive()
-                        && var6.getPlayerManager().getPlayer(winner) == var0
-                        && var3.equals(getClaimOwner(var1, var7)));
+                     () -> sameScope.getAsBoolean() && var5.allow(var0, var1, var7, var3, var4)
+                        && sameScope.getAsBoolean()
+                        && before.onOwnerChange(var6, var8.dimension(), var8.chunkX(), var8.chunkZ(), var3, winner, var4)
+                        && sameScope.getAsBoolean());
                   return finishOwnerChange(var9.transferWarChunk(permit), var6, var8, var3, winner, var4, after);
                }
             } catch (LinkageError | RuntimeException var18) {
@@ -279,6 +289,15 @@ public final class LandApi {
       } else {
          return "rejected:scope";
       }
+   }
+
+   private static boolean verifiedCapturePriorOwner(MinecraftServer server, UUID owner) {
+      ServerPlayerEntity present = server.getPlayerManager().getPlayer(owner);
+      // A live human or an unverified fake is never eligible for the offline path.
+      if (present != null) return verifiedCaptureBot(server, present);
+      OfflineBotSaveProof proof = offlineBotSaveProof;
+      return OfflineClaimOwnerGuard.allowsOfflineCapture(server.getSavePath(WorldSavePath.PLAYERDATA), owner,
+            proof == null ? null : () -> proof.hasVerifiedFakeSaves(server, owner));
    }
 
    private static boolean verifiedCaptureBot(MinecraftServer var0, @Nullable ServerPlayerEntity var1) {
@@ -603,6 +622,12 @@ public final class LandApi {
    @FunctionalInterface
    public interface AfterOwnerChange {
       void onOwnerChange(MinecraftServer server, String dimension, int chunkX, int chunkZ, UUID priorOwner, UUID winner, UUID operation);
+   }
+
+   @FunctionalInterface
+   public interface OfflineBotSaveProof {
+      /** True only if all current/backup data has verified fake-only provenance. */
+      boolean hasVerifiedFakeSaves(MinecraftServer server, UUID priorOwner);
    }
 
    @FunctionalInterface

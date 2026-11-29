@@ -19,4 +19,7 @@ remap named intermediary "$d/named.jar" "$d/test.jar" "${named_libs[@]}"
 libs=("$cache"/libs/*.jar)
 libcp="$(IFS=:; echo "${libs[*]}")"
 commons="$ws/mod_debug/tools/gradle-8.10.2/lib/commons-io-2.15.1.jar"
-java -cp "$d/test.jar:$cache/client-intermediary.jar:$annotation:$loader:$libcp:$commons" dev.jdguo.land.world.WarOwnerChangeTest
+runtime="$d/test.jar:$cache/client-intermediary.jar:$annotation:$loader:$libcp:$commons"
+java -cp "$runtime" dev.jdguo.land.world.WarOwnerChangeTest
+
+java -cp "$runtime" dev.jdguo.land.api.OfflineClaimOwnerGuardTest
