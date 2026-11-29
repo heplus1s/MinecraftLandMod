@@ -291,7 +291,7 @@ public final class ClaimSavedData extends PersistentState {
    }
 
    private static String warTerms(UUID var0, UUID var1, ClaimKey var2) {
-      return var0 + "|" + var1 + "|" + var2.dimension() + "|" + var2.chunkX() + "," + var2.chunkZ();
+      return WarOwnershipCheckpoint.terms(var0, var1, var2);
    }
 
    public String warChunkReceipt(UUID var1, UUID var2, ClaimKey var3, UUID var4) {
@@ -332,7 +332,7 @@ public final class ClaimSavedData extends PersistentState {
             } else if (this.claims.saleOf(var5) == null && var9.flags().isEmpty() && this.claims.copyParcelFlags(var5).isEmpty()) {
                ClaimMap.Result var10;
                try {
-                  var10 = this.claims.transferChunks(var2, List.of(var4), var3, var1.winnerName(), LandConfig.maxClaimsPerPlayer(), var8);
+                  var10 = this.claims.transferChunks(var2, List.of(var4), var3, var1.winnerName(), LandConfig.maxClaimsPerPlayer(), var8, var1::beforeOwnerChange);
                } catch (RuntimeException var12) {
                   this.markDirty();
                   return "pending";
@@ -357,8 +357,35 @@ public final class ClaimSavedData extends PersistentState {
       }
    }
 
+   private Path checkpointFile() {
+      return this.server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve(ID + ".dat");
+   }
+
+   public UUID confirmedClaimOwner(ClaimKey key) {
+      if (!server.isOnThread()) return null;
+      Claim current = this.claims.get(key.dimension(), key.chunkX(), key.chunkZ());
+      if (current == null) return null;
+      try {
+         UUID checkpoint = WarOwnershipCheckpoint.owner(WarOwnershipCheckpoint.read(checkpointFile()), key);
+         return current.owner().equals(checkpoint) ? checkpoint : null;
+      } catch (IOException | RuntimeException error) {
+         return null;
+      }
+   }
+
+   public boolean confirmedWarTransfer(UUID priorOwner, UUID winner, ClaimKey key, UUID operation) {
+      if (!server.isOnThread()) return false;
+      Claim current = this.claims.get(key.dimension(), key.chunkX(), key.chunkZ());
+      if (current == null || !winner.equals(current.owner())) return false;
+      try {
+         return WarOwnershipCheckpoint.matches(WarOwnershipCheckpoint.read(checkpointFile()), key, priorOwner, winner, operation);
+      } catch (IOException | RuntimeException error) {
+         return false;
+      }
+   }
+
    private boolean flushMarketTransfer(String var1) {
-      Path var2 = this.server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("landmod_claims.dat");
+      Path var2 = checkpointFile();
 
       try {
          DurableLandState.save(var2, this.writeNbt(new NbtCompound()), SharedConstants.getGameVersion().getSaveVersion().getId());

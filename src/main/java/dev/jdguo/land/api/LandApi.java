@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.WeakHashMap;
 import net.minecraft.block.BlockState;
 import net.minecraft.nbt.NbtCompound;
@@ -37,6 +38,45 @@ import org.jetbrains.annotations.Nullable;
 public final class LandApi {
    private static final Map<ClaimMap, LandApi.OwnerIndex> OWNER_INDEXES = new WeakHashMap<>();
    private static volatile LandApi.WarCapture warCapture;
+   private static volatile BeforeOwnerChange beforeOwnerChange;
+   private static volatile AfterOwnerChange afterOwnerChange;
+
+   public static synchronized boolean registerBeforeOwnerChange(BeforeOwnerChange hook) {
+      if (hook == null || beforeOwnerChange != null) return false;
+      beforeOwnerChange = hook;
+      return true;
+   }
+
+   public static synchronized boolean registerAfterOwnerChange(AfterOwnerChange hook) {
+      if (hook == null || afterOwnerChange != null) return false;
+      afterOwnerChange = hook;
+      return true;
+   }
+
+   /** Exact checkpoint comparison; null means no confirmed owner (never a permission grant). */
+   public static @Nullable UUID confirmedClaimOwner(MinecraftServer server, String dimension, int chunkX, int chunkZ) {
+      if (server == null || !server.isOnThread() || dimension == null || dimension.isBlank()) return null;
+      return saved(server).confirmedClaimOwner(new ClaimKey(dimension, chunkX, chunkZ));
+   }
+
+   /** Tests the exact operation, chunk, parties and current ownership against one checkpoint. */
+   public static boolean confirmedWarTransfer(MinecraftServer server, String dimension, int chunkX, int chunkZ,
+                                              UUID priorOwner, UUID winner, UUID operation) {
+      return server != null && server.isOnThread() && dimension != null && !dimension.isBlank()
+          && priorOwner != null && winner != null && operation != null
+          && saved(server).confirmedWarTransfer(priorOwner, winner, new ClaimKey(dimension, chunkX, chunkZ), operation);
+   }
+
+   private static String finishOwnerChange(String result, MinecraftServer server, ClaimKey key,
+                                           UUID priorOwner, UUID winner, UUID operation, AfterOwnerChange after) {
+      if (!"applied".equals(result) || after == null) return result;
+      if (!confirmedWarTransfer(server, key.dimension(), key.chunkX(), key.chunkZ(), priorOwner, winner, operation)) {
+         return "pending";
+      }
+      // Recovery may replay this notification. The recipient keys cleanup by operation.
+      after.onOwnerChange(server, key.dimension(), key.chunkX(), key.chunkZ(), priorOwner, winner, operation);
+      return result;
+   }
    private static final ThreadLocal<Boolean> CAPTURING = new ThreadLocal<>();
 
    private LandApi() {
@@ -187,9 +227,12 @@ public final class LandApi {
                ClaimKey var8 = new ClaimKey(var1.getRegistryKey().getValue().toString(), var7.getX() >> 4, var7.getZ() >> 4);
                ClaimSavedData var9 = saved(var6);
                String var10 = var9.warChunkReceipt(var3, var0.getUuid(), var8, var4);
+               AfterOwnerChange after = afterOwnerChange;
                if (!var10.equals("missing")) {
-                  return var10;
+                  return finishOwnerChange(var10, var6, var8, var3, var0.getUuid(), var4, after);
                }
+               BeforeOwnerChange before = beforeOwnerChange;
+               if (before == null || after == null) return "rejected:owner_change_hook";
 
                ServerPlayerEntity var11 = var6.getPlayerManager().getPlayer(var3);
                if (!verifiedCaptureBot(var6, var11)) {
@@ -215,7 +258,13 @@ public final class LandApi {
                   && var0.isAlive()
                   && var6.getPlayerManager().getPlayer(var0.getUuid()) == var0
                   && var3.equals(getClaimOwner(var1, var7))) {
-                  return var9.transferWarChunk(new LandApi.CapturePermit(var3, var0.getUuid(), var0.getGameProfile().getName(), var8, var13, var4));
+                  UUID winner = var0.getUuid();
+                  CapturePermit permit = new CapturePermit(var3, winner, var0.getGameProfile().getName(), var8, var13, var4,
+                     () -> before.onOwnerChange(var6, var8.dimension(), var8.chunkX(), var8.chunkZ(), var3, winner, var4)
+                        && verifiedCaptureBot(var6, var11) && var0.getWorld() == var1 && var0.isAlive()
+                        && var6.getPlayerManager().getPlayer(winner) == var0
+                        && var3.equals(getClaimOwner(var1, var7)));
+                  return finishOwnerChange(var9.transferWarChunk(permit), var6, var8, var3, winner, var4, after);
                }
             } catch (LinkageError | RuntimeException var18) {
                return "pending";
@@ -488,16 +537,22 @@ public final class LandApi {
       private final UUID winner;
       private final UUID expectedParcel;
       private final UUID operation;
+      private final BooleanSupplier beforeOwnerChange;
       private final String winnerName;
       private final ClaimKey key;
 
-      private CapturePermit(UUID var1, UUID var2, String var3, ClaimKey var4, UUID var5, UUID var6) {
+      private CapturePermit(UUID var1, UUID var2, String var3, ClaimKey var4, UUID var5, UUID var6, BooleanSupplier beforeOwnerChange) {
          this.actor = var1;
          this.winner = var2;
          this.winnerName = var3;
          this.key = var4;
          this.expectedParcel = var5;
          this.operation = var6;
+         this.beforeOwnerChange = beforeOwnerChange;
+      }
+
+      public boolean beforeOwnerChange() {
+         return beforeOwnerChange.getAsBoolean();
       }
 
       public UUID actor() {
@@ -536,6 +591,18 @@ public final class LandApi {
    @FunctionalInterface
    public interface WarBreak {
       boolean allow(ServerPlayerEntity var1, ServerWorld var2, BlockPos var3, UUID var4, BlockState var5);
+   }
+
+   /** Runs before any ownership mutation; the receiver must persist its fence before returning true. */
+   @FunctionalInterface
+   public interface BeforeOwnerChange {
+      boolean onOwnerChange(MinecraftServer server, String dimension, int chunkX, int chunkZ, UUID priorOwner, UUID winner, UUID operation);
+   }
+
+   /** Runs only after the new owner and the operation receipt are both read back from disk. */
+   @FunctionalInterface
+   public interface AfterOwnerChange {
+      void onOwnerChange(MinecraftServer server, String dimension, int chunkX, int chunkZ, UUID priorOwner, UUID winner, UUID operation);
    }
 
    @FunctionalInterface

@@ -497,6 +497,11 @@ public final class ClaimMap {
      * A smaller selection is carved out first, then given away.
      */
     public Result transferChunks(UUID actor, List<ClaimKey> keys, UUID newOwner, String newOwnerName, int maxClaims, String reference) {
+        return transferChunks(actor, keys, newOwner, newOwnerName, maxClaims, reference, () -> true);
+    }
+
+    public Result transferChunks(UUID actor, List<ClaimKey> keys, UUID newOwner, String newOwnerName, int maxClaims,
+                                 String reference, java.util.function.BooleanSupplier beforeChange) {
         String ref = ref(reference);
         String ownerName = newOwnerName == null ? "" : newOwnerName;
         List<Claim> moving = resolve(keys);
@@ -516,7 +521,7 @@ public final class ClaimMap {
             return fail(Denial.SELF, moving.get(0), ownerName);
         }
         if (moving.size() == inParcel(parcelId).size()) {
-            return transferParcel(actor, parcelId, newOwner, ownerName, maxClaims, ref);
+            return transferParcel(actor, parcelId, newOwner, ownerName, maxClaims, ref, beforeChange);
         }
         if (maxClaims > 0 && (long) countOwned(newOwner) + moving.size() > maxClaims) {
             return fail(Denial.AT_LIMIT, moving.get(0), ownerName);
@@ -529,6 +534,10 @@ public final class ClaimMap {
             if (!ClaimGates.allowTransfer(actor, claim, newOwner, ref)) {
                 return fail(Denial.GATE, claim, ownerName);
             }
+        }
+        int checkedRevision = revision;
+        if (!beforeChange.getAsBoolean() || checkedRevision != revision) {
+            return fail(Denial.GATE, moving.get(0), "before_owner_change");
         }
         Parcel created = createParcel("");
         for (Claim claim : moving) {
@@ -543,6 +552,11 @@ public final class ClaimMap {
     }
 
     public Result transferParcel(UUID actor, UUID parcelId, UUID newOwner, String newOwnerName, int maxClaims, String reference) {
+        return transferParcel(actor, parcelId, newOwner, newOwnerName, maxClaims, reference, () -> true);
+    }
+
+    private Result transferParcel(UUID actor, UUID parcelId, UUID newOwner, String newOwnerName, int maxClaims,
+                                  String reference, java.util.function.BooleanSupplier beforeChange) {
         String ref = ref(reference);
         String ownerName = newOwnerName == null ? "" : newOwnerName;
         ParcelInfo parcel = info(parcelId);
@@ -567,6 +581,10 @@ public final class ClaimMap {
             if (!ClaimGates.allowTransfer(actor, claim, newOwner, ref)) {
                 return fail(Denial.GATE, claim, ownerName);
             }
+        }
+        int checkedRevision = revision;
+        if (!beforeChange.getAsBoolean() || checkedRevision != revision) {
+            return fail(Denial.GATE, all.get(0), "before_owner_change");
         }
         for (Claim claim : all) {
             claim.setOwner(newOwner, ownerName);
