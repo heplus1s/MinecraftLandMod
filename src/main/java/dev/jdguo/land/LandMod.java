@@ -26,6 +26,7 @@ public final class LandMod implements ModInitializer {
         dev.jdguo.land.network.ParcelRename.register();
         LandTrade.register();
         dev.jdguo.land.network.ClaimPermissions.register();
+        dev.jdguo.land.network.FamilyPermissions.register();
         dev.jdguo.land.display.TerritoryDisplay.register();
         ChunkMarks.register();
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {

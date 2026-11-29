@@ -1,0 +1,30 @@
+{
+  "mappings": {
+    "dev/jdguo/land/ui/mixin/GuiMapMixin": {
+      "init": "Lxaero/map/gui/GuiMap;method_25426()V",
+      "mouseClicked": "Lxaero/map/gui/GuiMap;method_25402(DDI)Z",
+      "render": "Lxaero/map/gui/GuiMap;method_25394(Lnet/minecraft/class_332;IIF)V"
+    },
+    "dev/jdguo/land/ui/mixin/GuiMinimapMainMixin": {
+      "init": "Lxaero/common/gui/GuiMinimapMain;method_25426()V"
+    },
+    "dev/jdguo/land/ui/mixin/ScreenInvoker": {
+      "addDrawableChild": "method_37063(Lnet/minecraft/class_364;)Lnet/minecraft/class_364;"
+    }
+  },
+  "data": {
+    "named:intermediary": {
+      "dev/jdguo/land/ui/mixin/GuiMapMixin": {
+        "init": "Lxaero/map/gui/GuiMap;method_25426()V",
+        "mouseClicked": "Lxaero/map/gui/GuiMap;method_25402(DDI)Z",
+        "render": "Lxaero/map/gui/GuiMap;method_25394(Lnet/minecraft/class_332;IIF)V"
+      },
+      "dev/jdguo/land/ui/mixin/GuiMinimapMainMixin": {
+        "init": "Lxaero/common/gui/GuiMinimapMain;method_25426()V"
+      },
+      "dev/jdguo/land/ui/mixin/ScreenInvoker": {
+        "addDrawableChild": "method_37063(Lnet/minecraft/class_364;)Lnet/minecraft/class_364;"
+      }
+    }
+  }
+}

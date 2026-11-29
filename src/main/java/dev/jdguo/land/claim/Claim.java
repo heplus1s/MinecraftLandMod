@@ -19,6 +19,7 @@ import java.util.UUID;
  * again without dropping those keys.
  */
 public final class Claim {
+    private static final String FAMILY_OWNER = "SocietyBotsFamilyOwner";
     private final String dimension;
     private final int chunkX;
     private final int chunkZ;
@@ -100,7 +101,18 @@ public final class Claim {
         this.parcelId = Objects.requireNonNull(parcelId, "parcel");
     }
 
+    /** Stored per chunk and pinned to the owner in case an older server rewrites this claim. */
+    public boolean familyAccess() {
+        return !GovernmentOwner.is(owner) && flags.containsUuid(FAMILY_OWNER) && owner.equals(flags.getUuid(FAMILY_OWNER));
+    }
+
+    void setFamilyAccess(boolean enabled) {
+        if(enabled) flags.putUuid(FAMILY_OWNER,owner);
+        else flags.remove(FAMILY_OWNER);
+    }
+
     void setOwner(UUID owner, String ownerName) {
+        if(!Objects.equals(this.owner,owner)) flags.remove(FAMILY_OWNER);
         this.owner = owner;
         this.ownerName = GovernmentOwner.is(owner) ? GovernmentOwner.NAME : ownerName == null ? "" : ownerName;
     }

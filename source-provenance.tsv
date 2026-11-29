@@ -1,0 +1,107 @@
+Class family	Origin
+dev/jdguo/land/LandMod	exact original
+dev/jdguo/land/api/HouseholdAccess	exact original
+dev/jdguo/land/api/LandApi	reconstructed
+dev/jdguo/land/claim/Claim	exact original
+dev/jdguo/land/claim/ClaimKey	exact original
+dev/jdguo/land/claim/ClaimMap	exact original
+dev/jdguo/land/claim/GovernmentOwner	exact original
+dev/jdguo/land/claim/Member	exact original
+dev/jdguo/land/claim/NearbyOwners	exact original
+dev/jdguo/land/claim/Parcel	exact original
+dev/jdguo/land/claim/ParcelGeometry	exact original
+dev/jdguo/land/claim/ParcelInfo	exact original
+dev/jdguo/land/claim/ParcelNames	exact original
+dev/jdguo/land/claim/SaleBook	exact original
+dev/jdguo/land/claim/SaleInfo	exact original
+dev/jdguo/land/claim/SaleKind	exact original
+dev/jdguo/land/client/ClaimColorBoundary	exact original
+dev/jdguo/land/client/ClaimDisplayPreferences	exact original
+dev/jdguo/land/client/ClientClaims	exact original
+dev/jdguo/land/client/ClientOwnerColors	exact original
+dev/jdguo/land/client/InitialClaimSync	exact original
+dev/jdguo/land/client/LandClient	exact original
+dev/jdguo/land/client/OwnerColorPages	exact original
+dev/jdguo/land/client/xaero/ClaimHighlighterLogic	exact original
+dev/jdguo/land/client/xaero/MinimapClaimHighlighter	exact original
+dev/jdguo/land/client/xaero/MinimapRefresh	exact original
+dev/jdguo/land/client/xaero/WorldMapClaimHighlighter	exact original
+dev/jdguo/land/client/xaero/WorldMapRefresh	exact original
+dev/jdguo/land/client/xaero/XaeroRefresh	exact original
+dev/jdguo/land/color/OwnerColorAllocator	exact original
+dev/jdguo/land/color/OwnerColorPalette	exact original
+dev/jdguo/land/command/ChunkMarks	exact original
+dev/jdguo/land/command/LandCommands	exact original
+dev/jdguo/land/config/LandConfig	reconstructed
+dev/jdguo/land/display/TerritoryDisplay	exact original
+dev/jdguo/land/integration/ClaimGate	exact original
+dev/jdguo/land/integration/ClaimGates	exact original
+dev/jdguo/land/integration/LandEvents	exact original
+dev/jdguo/land/integration/LandListener	exact original
+dev/jdguo/land/integration/MarketTradeBridge	exact original
+dev/jdguo/land/message/LandMessages	exact original
+dev/jdguo/land/mixin/BlockItemPlacementMixin	reconstructed
+dev/jdguo/land/mixin/ExplosionMixin	reconstructed
+dev/jdguo/land/mixin/LandMixinPlugin	reconstructed
+dev/jdguo/land/mixin/client/MinimapRegistryMixin	reconstructed
+dev/jdguo/land/mixin/client/WorldMapRegistryMixin	reconstructed
+dev/jdguo/land/network/ClaimPermissions	exact original
+dev/jdguo/land/network/ClaimSnapshot	exact original
+dev/jdguo/land/network/ClaimSync	exact original
+dev/jdguo/land/network/ColorSync	exact original
+dev/jdguo/land/network/ContextTradeEnvelope	exact original
+dev/jdguo/land/network/CurrentWorldContext	exact original
+dev/jdguo/land/network/FamilyPermissions	exact original
+dev/jdguo/land/network/OwnerColorRequest	exact original
+dev/jdguo/land/network/OwnerColorSession	exact original
+dev/jdguo/land/network/OwnerColorSessionBudget	exact original
+dev/jdguo/land/network/ParcelRename	exact original
+dev/jdguo/land/network/RequestAccess	exact original
+dev/jdguo/land/network/SaleSnapshot	exact original
+dev/jdguo/land/network/WorldContextLease	exact original
+dev/jdguo/land/protect/ClaimProtection	reconstructed
+dev/jdguo/land/protect/ContainerInteraction	exact original
+dev/jdguo/land/trade/LandQuoteChannel	exact original
+dev/jdguo/land/trade/LandTrade	exact original
+dev/jdguo/land/trade/SaleChat	exact original
+dev/jdguo/land/trade/TradeRequest	exact original
+dev/jdguo/land/ui/ClaimPermissionsScreen	exact original
+dev/jdguo/land/ui/ClientDisplayDimensions	exact original
+dev/jdguo/land/ui/ClientLandDimensions	exact original
+dev/jdguo/land/ui/ClientSales	exact original
+dev/jdguo/land/ui/ClientWorldContext	exact original
+dev/jdguo/land/ui/CurrencyLabels	exact original
+dev/jdguo/land/ui/CurrentMapPolicy	exact original
+dev/jdguo/land/ui/GovernmentLandScreen	exact original
+dev/jdguo/land/ui/LandBoardLayout	exact original
+dev/jdguo/land/ui/LandBoardScreen	exact original
+dev/jdguo/land/ui/LandDimensionPolicy	exact original
+dev/jdguo/land/ui/LandDimensionPriceScreen	exact original
+dev/jdguo/land/ui/LandDynamicPriceScreen	exact original
+dev/jdguo/land/ui/LandManageScreen	exact original
+dev/jdguo/land/ui/LandPick	exact original
+dev/jdguo/land/ui/LandQuotes	exact original
+dev/jdguo/land/ui/LandTradeClient	exact original
+dev/jdguo/land/ui/LandTradeFeedback	exact original
+dev/jdguo/land/ui/LandUiClient	exact original
+dev/jdguo/land/ui/MapRefresh	exact original
+dev/jdguo/land/ui/MapSelectionPanel	exact original
+dev/jdguo/land/ui/OwnerColorScreen	exact original
+dev/jdguo/land/ui/ParcelNameScreen	exact original
+dev/jdguo/land/ui/PersonalLandScreen	exact original
+dev/jdguo/land/ui/mixin/GuiMapAccess	reconstructed
+dev/jdguo/land/ui/mixin/GuiMapMixin	reconstructed
+dev/jdguo/land/ui/mixin/GuiMinimapMainMixin	reconstructed
+dev/jdguo/land/ui/mixin/LandUiMixinPlugin	reconstructed
+dev/jdguo/land/ui/mixin/MinimapSelectionMixin	reconstructed
+dev/jdguo/land/ui/mixin/ScreenInvoker	reconstructed
+dev/jdguo/land/ui/mixin/WorldMapSelectionMixin	reconstructed
+dev/jdguo/land/ui/xaero/CurrentMapDimension	exact original
+dev/jdguo/land/ui/xaero/MiniSelectionHighlighter	exact original
+dev/jdguo/land/ui/xaero/MiniSelectionRefresh	exact original
+dev/jdguo/land/ui/xaero/WorldSelectionHighlighter	exact original
+dev/jdguo/land/ui/xaero/WorldSelectionRefresh	exact original
+dev/jdguo/land/world/ClaimSavedData	reconstructed
+dev/jdguo/land/world/DurableLandState	exact original
+dev/jdguo/land/world/GovernmentLand	exact original
+dev/jdguo/land/world/OwnerColorSavedData	exact original

@@ -11,17 +11,19 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(Explosion.class)
+@Mixin({Explosion.class})
 public abstract class ExplosionMixin {
-    @Shadow
-    private World world;
+   @Shadow
+   private World field_9187;
 
-    @Inject(method = "collectBlocksAndDamageEntities", at = @At("RETURN"))
-    private void landmod$filterClaimedBlocks(CallbackInfo ci) {
-        if (!(this.world instanceof ServerWorld serverWorld)) {
-            return;
-        }
-        LivingEntity cause = ((Explosion) (Object) this).getCausingEntity();
-        ClaimProtection.filterExplosion(serverWorld, cause, ((Explosion) (Object) this).getAffectedBlocks());
-    }
+   @Inject(
+      method = {"collectBlocksAndDamageEntities"},
+      at = {@At("RETURN")}
+   )
+   private void landmod$filterClaimedBlocks(CallbackInfo ci) {
+      if (this.field_9187 instanceof ServerWorld serverWorld) {
+         LivingEntity var4 = ((Explosion)(Object)this).getCausingEntity();
+         ClaimProtection.filterExplosion(serverWorld, var4, ((Explosion)(Object)this).getAffectedBlocks());
+      }
+   }
 }

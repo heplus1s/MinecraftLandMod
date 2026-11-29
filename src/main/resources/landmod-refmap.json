@@ -1,0 +1,22 @@
+{
+  "mappings": {
+    "dev/jdguo/land/mixin/ExplosionMixin": {
+      "collectBlocksAndDamageEntities": "Lnet/minecraft/class_1927;method_8348()V"
+    },
+    "dev/jdguo/land/mixin/BlockItemPlacementMixin": {
+      "place(Lnet/minecraft/item/ItemPlacementContext;)Lnet/minecraft/util/ActionResult;": "Lnet/minecraft/class_1747;method_7712(Lnet/minecraft/class_1750;)Lnet/minecraft/class_1269;",
+      "Lnet/minecraft/item/BlockItem;place(Lnet/minecraft/item/ItemPlacementContext;Lnet/minecraft/block/BlockState;)Z": "Lnet/minecraft/class_1747;method_7708(Lnet/minecraft/class_1750;Lnet/minecraft/class_2680;)Z"
+    }
+  },
+  "data": {
+    "named:intermediary": {
+      "dev/jdguo/land/mixin/ExplosionMixin": {
+        "collectBlocksAndDamageEntities": "Lnet/minecraft/class_1927;method_8348()V"
+      },
+      "dev/jdguo/land/mixin/BlockItemPlacementMixin": {
+        "place(Lnet/minecraft/item/ItemPlacementContext;)Lnet/minecraft/util/ActionResult;": "Lnet/minecraft/class_1747;method_7712(Lnet/minecraft/class_1750;)Lnet/minecraft/class_1269;",
+        "Lnet/minecraft/item/BlockItem;place(Lnet/minecraft/item/ItemPlacementContext;Lnet/minecraft/block/BlockState;)Z": "Lnet/minecraft/class_1747;method_7708(Lnet/minecraft/class_1750;Lnet/minecraft/class_2680;)Z"
+      }
+    }
+  }
+}

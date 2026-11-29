@@ -22,6 +22,7 @@ public final class LandUiClient implements ClientModInitializer {
         ClientWorldContext.register();
         ParcelNameScreen.register();
         ClaimPermissionsScreen.register();
+        PersonalLandScreen.registerFamily();
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             ClientWorldContext.reset();
             ClientSales.clear();

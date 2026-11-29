@@ -256,6 +256,11 @@ public final class ClaimMap {
      * cannot change a claimed chunk. Unclaimed chunks are open to everyone.
      */
     public boolean allowsChange(String dimension, int blockX, int blockZ, @Nullable UUID actor, boolean operator) {
+        return allowsChange(dimension,blockX,blockZ,actor,operator,(owner,member)->false);
+    }
+
+    public boolean allowsChange(String dimension, int blockX, int blockZ, @Nullable UUID actor, boolean operator,
+                                java.util.function.BiPredicate<UUID,UUID> currentHousehold) {
         if (operator) {
             return true;
         }
@@ -266,7 +271,35 @@ public final class ClaimMap {
         if (actor == null) {
             return false;
         }
-        return actor.equals(claim.owner()) || claim.isMember(actor);
+        return actor.equals(claim.owner()) || claim.isMember(actor)
+                || claim.familyAccess() && currentHousehold.test(claim.owner(),actor);
+    }
+
+    /** -1 denied, 0 none, 1 all, 2 mixed. A parcel covers only the chunks it contains now. */
+    public int familyState(UUID owner,ClaimKey anchor,@Nullable UUID parcel) {
+        var scope=familyScope(owner,anchor,parcel);
+        if(scope.isEmpty()) return -1;
+        long count=scope.stream().filter(Claim::familyAccess).count();
+        return count==0?0:count==scope.size()?1:2;
+    }
+    public boolean setFamilyAccess(UUID owner,ClaimKey anchor,@Nullable UUID parcel,boolean enabled,int expectedRevision) {
+        if(revision!=expectedRevision) return false;
+        var scope=familyScope(owner,anchor,parcel);
+        if(scope.isEmpty()) return false;
+        if(scope.stream().anyMatch(c->c.familyAccess()!=enabled)) {
+            for(var c:scope) c.setFamilyAccess(enabled);
+            revision++;
+        }
+        return true;
+    }
+    private List<Claim> familyScope(UUID owner,ClaimKey anchor,@Nullable UUID parcel) {
+        var first=claims.get(anchor);
+        if(owner==null || first==null || GovernmentOwner.is(first.owner()) || !owner.equals(first.owner())
+                || parcel!=null && !parcel.equals(first.parcelId())) return List.of();
+        if(parcel==null) return List.of(first);
+        var scope=inParcel(parcel);
+        return scope.stream().allMatch(c->c.owner().equals(owner) && c.dimension().equals(first.dimension()))
+                ?scope:List.of();
     }
 
     public boolean updateName(UUID playerId, String playerName) {

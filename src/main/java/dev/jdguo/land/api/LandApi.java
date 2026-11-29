@@ -4,6 +4,7 @@ import dev.jdguo.land.claim.Claim;
 import dev.jdguo.land.claim.ClaimKey;
 import dev.jdguo.land.claim.ClaimMap;
 import dev.jdguo.land.claim.GovernmentOwner;
+import dev.jdguo.land.claim.NearbyOwners;
 import dev.jdguo.land.claim.ParcelInfo;
 import dev.jdguo.land.claim.SaleInfo;
 import dev.jdguo.land.config.LandConfig;
@@ -11,274 +12,534 @@ import dev.jdguo.land.integration.ClaimGate;
 import dev.jdguo.land.integration.ClaimGates;
 import dev.jdguo.land.integration.LandEvents;
 import dev.jdguo.land.integration.LandListener;
+import dev.jdguo.land.protect.ClaimProtection;
 import dev.jdguo.land.world.ClaimSavedData;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
-import net.minecraft.server.MinecraftServer;
-import org.jetbrains.annotations.Nullable;
-
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.WeakHashMap;
+import net.minecraft.block.BlockState;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtElement;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
+import org.jetbrains.annotations.Nullable;
 
-/**
- * Server-side entry point for a bank or market mod.
- * Call it on the server thread. Protection and saving stay inside this mod.
- * <p>
- * Area for valuation is the parcel's chunk count. Each chunk is one 16×16 column,
- * so {@link ParcelInfo#blockCount()} is {@code chunkCount * 256}.
- * Negative block coordinates belong to a chunk via an arithmetic shift ({@code block >> 4}),
- * which {@link #parcelAtBlock} already does.
- * <p>
- * Trade: register a {@link ClaimGate} that vetoes {@code allowParcelTransfer},
- * {@code allowTransfer}, and {@code allowSplit} while a parcel is listed or locked.
- * Pass the escrow id as {@code reference} when calling {@link #transferParcel} or
- * {@link #transferChunk}; the gate can allow that reference and reject an empty one.
- * Listen with {@link LandEvents#register} to settle after the owner changes.
- * <p>
- * Collateral: store a marker with {@link #putParcelFlag}. Veto abandon, split,
- * merge, and player transfer while it is set. {@link #seizeParcel} ignores the
- * current owner. Its {@code reference} is the loan id the gate can require.
- * There is no price and no currency in this mod.
- */
 public final class LandApi {
-    private LandApi() {
-    }
+   private static final Map<ClaimMap, LandApi.OwnerIndex> OWNER_INDEXES = new WeakHashMap<>();
+   private static volatile LandApi.WarCapture warCapture;
+   private static final ThreadLocal<Boolean> CAPTURING = new ThreadLocal<>();
 
-    private record OwnerIndex(int revision, String dimension, int radius, dev.jdguo.land.claim.NearbyOwners.Index index) {}
-    private static final java.util.Map<ClaimMap, OwnerIndex> OWNER_INDEXES = new java.util.WeakHashMap<>();
+   private LandApi() {
+   }
 
-    /** Distinct owners within an inclusive square chunk radius, per queried chunk.
-     * No world loading and no block scanning. Caller must be on the server thread. */
-    public static int[] nearbyOwnerCounts(MinecraftServer server, String dimension, int[] coordinates, int radius) {
-        return nearbyIndex(server, dimension, coordinates, radius).count(coordinates);
-    }
+   public static int[] nearbyOwnerCounts(MinecraftServer var0, String var1, int[] var2, int var3) {
+      return nearbyIndex(var0, var1, var2, var3).count(var2);
+   }
 
-    /** Sum distance weights for all occupied chunks, without using owners' identities.
-     * Weights are integer units: divide by radius + 1 for equivalent adjacent-to-center occupancy. */
-    public static long[] nearbyOwnedChunkWeights(MinecraftServer server, String dimension, int[] coordinates, int radius) {
-        return nearbyIndex(server, dimension, coordinates, radius).weightedChunks(coordinates);
-    }
+   public static long[] nearbyOwnedChunkWeights(MinecraftServer var0, String var1, int[] var2, int var3) {
+      return nearbyIndex(var0, var1, var2, var3).weightedChunks(var2);
+   }
 
-    private static dev.jdguo.land.claim.NearbyOwners.Index nearbyIndex(MinecraftServer server, String dimension, int[] coordinates, int radius) {
-        if (server == null || !server.isOnThread() || dimension == null || radius < 0 || radius > 128
-                || coordinates == null || coordinates.length == 0 || coordinates.length > 2048 || coordinates.length % 2 != 0)
-            throw new IllegalArgumentException("pricing selection");
-        ClaimMap map = claims(server);
-        OwnerIndex cached = OWNER_INDEXES.get(map);
-        if (cached == null || cached.revision() != map.revision() || cached.radius() != radius || !cached.dimension().equals(dimension)) {
-            var candidates = map.all().stream().filter(c -> c.dimension().equals(dimension))
-                    .map(c -> new dev.jdguo.land.claim.NearbyOwners.Owned(c.chunkX(), c.chunkZ(), c.owner())).toList();
-            cached = new OwnerIndex(map.revision(), dimension, radius, new dev.jdguo.land.claim.NearbyOwners.Index(candidates, radius));
-            OWNER_INDEXES.put(map, cached);
-        }
-        return cached.index();
-    }
+   private static NearbyOwners.Index nearbyIndex(MinecraftServer var0, String var1, int[] var2, int var3) {
+      if (var0 != null
+         && var0.isOnThread()
+         && var1 != null
+         && var3 >= 0
+         && var3 <= 128
+         && var2 != null
+         && var2.length != 0
+         && var2.length <= 2048
+         && var2.length % 2 == 0) {
+         ClaimMap var4 = claims(var0);
+         LandApi.OwnerIndex var5 = OWNER_INDEXES.get(var4);
+         if (var5 == null || var5.revision() != var4.revision() || var5.radius() != var3 || !var5.dimension().equals(var1)) {
+            List var6 = var4.all()
+               .stream()
+               .filter(var1x -> var1x.dimension().equals(var1))
+               .map(var0x -> new NearbyOwners.Owned(var0x.chunkX(), var0x.chunkZ(), var0x.owner()))
+               .toList();
+            var5 = new LandApi.OwnerIndex(var4.revision(), var1, var3, new NearbyOwners.Index(var6, var3));
+            OWNER_INDEXES.put(var4, var5);
+         }
 
-    public static UUID governmentOwnerId() { return GovernmentOwner.ID; }
+         return var5.index();
+      } else {
+         throw new IllegalArgumentException("pricing selection");
+      }
+   }
 
-    /** Admin resale only. The Market must recheck this when posting a listing. */
-    public static @Nullable ParcelInfo governmentSaleScope(MinecraftServer server, UUID operator, UUID parcelId) {
-        if (server == null || !server.isOnThread() || operator == null || parcelId == null) return null;
-        var player = server.getPlayerManager().getPlayer(operator);
-        if (player == null || !player.hasPermissionLevel(2)) return null;
-        var parcel = claims(server).info(parcelId);
-        return parcel != null && GovernmentOwner.is(parcel.owner()) ? parcel : null;
-    }
+   public static boolean allowsActorChange(ServerPlayerEntity var0, BlockPos var1) {
+      if (var0 != null && var1 != null) {
+         MinecraftServer var2 = var0.getServer();
+         return var2 != null
+            && var2.isOnThread()
+            && var2.getPlayerManager().getPlayer(var0.getUuid()) == var0
+            && var0.isAlive()
+            && ClaimProtection.allows(var0, var1);
+      } else {
+         return false;
+      }
+   }
 
-    /** Validate canonical chunk geometry and the current world's border without granting ownership. */
-    public static List<ClaimKey> checkedInitialSelection(MinecraftServer server, String dimension, int[] coordinates) {
-        if (server == null || !server.isOnThread()) throw new IllegalArgumentException("thread");
-        return List.copyOf(initialKeys(server, dimension, coordinates, true));
-    }
+   public static boolean allowsOwnerChange(ServerWorld var0, UUID var1, BlockPos var2) {
+      if (var0 != null && var1 != null && !GovernmentOwner.is(var1) && var2 != null) {
+         try {
+            MinecraftServer var3 = var0.getServer();
+            return var3 != null
+                  && var3.isOnThread()
+                  && var3.getWorld(var0.getRegistryKey()) == var0
+                  && !var0.isOutOfHeightLimit(var2)
+                  && var0.getWorldBorder().contains(var2)
+                  && var0.getChunkManager().isChunkLoaded(var2.getX() >> 4, var2.getZ() >> 4)
+               ? claims(var3)
+                  .allowsChange(
+                     var0.getRegistryKey().getValue().toString(),
+                     var2.getX(),
+                     var2.getZ(),
+                     var1,
+                     false,
+                     (var1x, var2x) -> HouseholdAccess.member(var3, var1x, var2x)
+                  )
+               : false;
+         } catch (LinkageError | RuntimeException var4) {
+            return false;
+         }
+      } else {
+         return false;
+      }
+   }
 
-    /** Read-only initial-sale validation. Coordinates are chunk x,z pairs. */
-    public static String initialGrantCheck(MinecraftServer server, UUID buyer, String dimension, int[] coordinates) {
-        if (server == null || !server.isOnThread() || buyer == null || GovernmentOwner.is(buyer)) return "rejected:thread_or_buyer";
-        try {
-            var keys = initialKeys(server, dimension, coordinates, true);
-            String checked = claims(server).checkInitialGrant(keys, buyer, LandConfig.maxClaimsPerPlayer());
-            return checked.equals("ok") ? "ok" : "rejected:" + checked;
-        } catch (IllegalArgumentException invalid) { return "rejected:" + invalid.getMessage(); }
-    }
-
-    /** Idempotent grant. pending/conflict must never trigger a refund; retry/reconcile instead. */
-    public static String initialGrant(MinecraftServer server, UUID buyer, String dimension, int[] coordinates, String reference) {
-        if (server == null || !server.isOnThread() || buyer == null || GovernmentOwner.is(buyer)) return "rejected:thread_or_buyer";
-        if (reference == null || reference.isBlank() || reference.length() > 160) return "rejected:reference";
-        boolean replay = !saved(server).initialGrantStatus(reference).equals("missing");
-        try {
-            var keys = initialKeys(server, dimension, coordinates, !replay);
-            StringBuilder fingerprint = new StringBuilder(buyer.toString()).append('|').append(dimension);
-            for (var key : keys) fingerprint.append('|').append(key.chunkX()).append(',').append(key.chunkZ());
-            return saved(server).initialGrant(buyer, keys, fingerprint.toString(), reference);
-        } catch (IllegalArgumentException invalid) { return replay ? "conflict" : "rejected:" + invalid.getMessage(); }
-    }
-
-    public static String initialGrantStatus(MinecraftServer server, String reference) {
-        if (server == null || !server.isOnThread()) return "pending";
-        return saved(server).initialGrantStatus(reference);
-    }
-
-    private static List<ClaimKey> initialKeys(MinecraftServer server, String dimension, int[] coordinates, boolean validateWorld) {
-        if (coordinates == null || coordinates.length == 0 || coordinates.length > 2048 || coordinates.length % 2 != 0)
-            throw new IllegalArgumentException("selection");
-        var world = server.getWorld(net.minecraft.registry.RegistryKey.of(net.minecraft.registry.RegistryKeys.WORLD,
-                new net.minecraft.util.Identifier(dimension)));
-        if (world == null && validateWorld) throw new IllegalArgumentException("dimension");
-        var result = new java.util.ArrayList<ClaimKey>();
-        for (int i = 0; i < coordinates.length; i += 2) {
-            int x = coordinates[i], z = coordinates[i + 1];
-            if (validateWorld && (x < -1875000 || x >= 1875000 || z < -1875000 || z >= 1875000
-                    || !world.getWorldBorder().contains(new net.minecraft.util.math.BlockPos(x * 16, 0, z * 16))
-                    || !world.getWorldBorder().contains(new net.minecraft.util.math.BlockPos(x * 16 + 15, 0, z * 16 + 15))))
-                throw new IllegalArgumentException("world_border");
-            result.add(new ClaimKey(dimension, x, z));
-        }
-        result.sort(java.util.Comparator.comparingInt(ClaimKey::chunkX).thenComparingInt(ClaimKey::chunkZ));
-        if (new java.util.HashSet<>(result).size() != result.size()) throw new IllegalArgumentException("duplicate");
-        return result;
-    }
-
-    /** Market-only server API; an applied receipt survives later gifts, splits and resales. */
-    public static String marketTransfer(MinecraftServer server, UUID actor, UUID buyer, String buyerName,
-                                        UUID parcelId, String dimension, int[] coordinates, boolean whole, String reference) {
-        if (server == null || !server.isOnThread()) return "pending";
-        if (actor == null || buyer == null || parcelId == null || reference == null || reference.isBlank()
-                || reference.length() > 160 || actor.equals(buyer)) return "rejected:SELF";
-        try {
-            return saved(server).marketTransfer(actor, buyer, buyerName, parcelId,
-                    initialKeys(server, dimension, coordinates, false), whole, reference);
-        } catch (IllegalArgumentException invalid) { return "pending"; }
-    }
-
-    public static @Nullable ParcelInfo parcel(MinecraftServer server, UUID parcelId) {
-        return claims(server).info(parcelId);
-    }
-
-    public static @Nullable ParcelInfo parcelAt(MinecraftServer server, String dimension, int chunkX, int chunkZ) {
-        Claim claim = claims(server).get(dimension, chunkX, chunkZ);
-        if (claim == null) {
+   @Nullable
+   public static UUID getClaimOwner(ServerWorld var0, BlockPos var1) {
+      try {
+         if (var0 != null && var1 != null) {
+            MinecraftServer var2 = var0.getServer();
+            if (var2 != null
+               && var2.isOnThread()
+               && var2.getWorld(var0.getRegistryKey()) == var0
+               && !var0.isOutOfHeightLimit(var1)
+               && var0.getWorldBorder().contains(var1)
+               && var0.getChunkManager().isChunkLoaded(var1.getX() >> 4, var1.getZ() >> 4)) {
+               Claim var3 = claims(var2).get(var0.getRegistryKey().getValue().toString(), var1.getX() >> 4, var1.getZ() >> 4);
+               return var3 == null ? null : var3.owner();
+            } else {
+               return null;
+            }
+         } else {
             return null;
-        }
-        return claims(server).info(claim.parcelId());
-    }
+         }
+      } catch (LinkageError | RuntimeException var4) {
+         return null;
+      }
+   }
 
-    /**
-     * The parcel covering this block column, or null when the chunk is free.
-     */
-    public static @Nullable ParcelInfo parcelAtBlock(MinecraftServer server, String dimension, int blockX, int blockZ) {
-        return parcelAt(server, dimension, blockX >> 4, blockZ >> 4);
-    }
+   public static boolean registerWarBreak(LandApi.WarBreak var0) {
+      return ClaimProtection.registerWarBreak(var0);
+   }
 
-    public static @Nullable Claim claimAt(MinecraftServer server, String dimension, int chunkX, int chunkZ) {
-        return claims(server).get(dimension, chunkX, chunkZ);
-    }
+   public static synchronized boolean registerWarCapture(LandApi.WarCapture var0) {
+      if (var0 != null && warCapture == null) {
+         warCapture = var0;
+         return true;
+      } else {
+         return false;
+      }
+   }
 
-    public static List<ParcelInfo> parcelsOf(MinecraftServer server, UUID owner) {
-        return claims(server).parcelsOwnedBy(owner);
-    }
+   public static String transferBotClaimOwner(ServerPlayerEntity var0, ServerWorld var1, BlockPos var2, UUID var3, UUID var4) {
+      LandApi.WarCapture var5 = warCapture;
+      if (var5 != null
+         && var0 != null
+         && var1 != null
+         && var2 != null
+         && var3 != null
+         && var4 != null
+         && !GovernmentOwner.is(var3)
+         && !GovernmentOwner.is(var0.getUuid())
+         && !var3.equals(var0.getUuid())
+         && !Boolean.TRUE.equals(CAPTURING.get())) {
+         MinecraftServer var6 = var1.getServer();
+         if (var6 != null
+            && var6.isOnThread()
+            && var0.getServer() == var6
+            && var6.getWorld(var1.getRegistryKey()) == var1
+            && var0.getWorld() == var1
+            && var6.getPlayerManager().getPlayer(var0.getUuid()) == var0
+            && var0.isAlive()) {
+            CAPTURING.set(true);
 
-    public static List<SaleInfo> sales(MinecraftServer server) {
-        return claims(server).sales();
-    }
+            try {
+               if (!LandConfig.botWarCaptureEnabled()) {
+                  return "rejected:disabled";
+               }
 
-    public static int chunkCount(MinecraftServer server, UUID parcelId) {
-        return claims(server).parcelChunkCount(parcelId);
-    }
+               BlockPos var7 = var2.toImmutable();
+               ClaimKey var8 = new ClaimKey(var1.getRegistryKey().getValue().toString(), var7.getX() >> 4, var7.getZ() >> 4);
+               ClaimSavedData var9 = saved(var6);
+               String var10 = var9.warChunkReceipt(var3, var0.getUuid(), var8, var4);
+               if (!var10.equals("missing")) {
+                  return var10;
+               }
 
-    public static long blockCount(MinecraftServer server, UUID parcelId) {
-        return claims(server).parcelBlockCount(parcelId);
-    }
+               ServerPlayerEntity var11 = var6.getPlayerManager().getPlayer(var3);
+               if (!verifiedCaptureBot(var6, var11)) {
+                  return "rejected:prior_owner_not_live_bot";
+               }
 
-    public static int ownedChunkCount(MinecraftServer server, UUID owner) {
-        return claims(server).countOwned(owner);
-    }
+               if (!var3.equals(getClaimOwner(var1, var7))) {
+                  return "rejected:owner_or_chunk";
+               }
 
-    public static int ownedParcelCount(MinecraftServer server, UUID owner) {
-        return claims(server).countParcelsOwned(owner);
-    }
+               Claim var12 = var9.claims().get(var8.dimension(), var8.chunkX(), var8.chunkZ());
+               if (var12 == null) {
+                  return "rejected:owner_or_chunk";
+               }
 
-    public static NbtCompound parcelFlags(MinecraftServer server, UUID parcelId) {
-        return claims(server).copyParcelFlags(parcelId);
-    }
+               UUID var13 = var12.parcelId();
+               if (!var5.allow(var0, var1, var7, var3, var4)) {
+                  return "rejected:proof";
+               }
 
-    public static boolean putParcelFlag(MinecraftServer server, UUID parcelId, String key, NbtElement value) {
-        return saved(server).putParcelFlag(parcelId, key, value);
-    }
+               if (verifiedCaptureBot(var6, var11)
+                  && var0.getWorld() == var1
+                  && var0.isAlive()
+                  && var6.getPlayerManager().getPlayer(var0.getUuid()) == var0
+                  && var3.equals(getClaimOwner(var1, var7))) {
+                  return var9.transferWarChunk(new LandApi.CapturePermit(var3, var0.getUuid(), var0.getGameProfile().getName(), var8, var13, var4));
+               }
+            } catch (LinkageError | RuntimeException var18) {
+               return "pending";
+            } finally {
+               CAPTURING.remove();
+            }
 
-    public static void putChunkFlag(MinecraftServer server, Claim claim, String key, NbtElement value) {
-        saved(server).putFlag(claim, key, value);
-    }
+            return "rejected:scope_changed";
+         } else {
+            return "rejected:actor";
+         }
+      } else {
+         return "rejected:scope";
+      }
+   }
 
-    /**
-     * Gift or sell a whole parcel. Fails when the buyer would pass the chunk cap.
-     * {@code reference} is stored only for the gate and the listener on this call.
-     */
-    public static ClaimMap.Result transferParcel(MinecraftServer server, UUID actor, UUID parcelId, UUID newOwner, String newOwnerName, String reference) {
-        Objects.requireNonNull(actor, "actor");
-        Objects.requireNonNull(parcelId, "parcel");
-        Objects.requireNonNull(newOwner, "newOwner");
-        return saved(server).transferParcel(actor, parcelId, newOwner, newOwnerName, LandConfig.maxClaimsPerPlayer(), reference);
-    }
+   private static boolean verifiedCaptureBot(MinecraftServer var0, @Nullable ServerPlayerEntity var1) {
+      return var1 != null
+         && var1.getServer() == var0
+         && var0.getPlayerManager().getPlayer(var1.getUuid()) == var1
+         && var1.getClass().getName().equals("carpet.patches.EntityPlayerMPFake")
+         && !var0.getPlayerManager().isOperator(var1.getGameProfile())
+         && !var1.hasPermissionLevel(1);
+   }
 
-    /**
-     * Gift or sell one chunk. A chunk that is not alone in its parcel is carved
-     * into a new parcel for the buyer. The last chunk transfers that parcel as-is.
-     */
-    public static ClaimMap.Result transferChunk(MinecraftServer server, UUID actor, String dimension, int chunkX, int chunkZ, UUID newOwner, String newOwnerName, String reference) {
-        Objects.requireNonNull(actor, "actor");
-        Objects.requireNonNull(newOwner, "newOwner");
-        return saved(server).transferChunk(actor, dimension, chunkX, chunkZ, newOwner, newOwnerName, LandConfig.maxClaimsPerPlayer(), reference);
-    }
+   public static boolean registerOccupationBuildGuard(LandApi.OccupationBuildGuard var0) {
+      return ClaimProtection.registerOccupationBuildGuard(var0);
+   }
 
-    public static ClaimMap.Result transferChunks(MinecraftServer server, UUID actor, List<ClaimKey> chunks, UUID newOwner, String newOwnerName, String reference) {
-        Objects.requireNonNull(actor, "actor");
-        Objects.requireNonNull(chunks, "chunks");
-        Objects.requireNonNull(newOwner, "newOwner");
-        return saved(server).transferChunks(actor, chunks, newOwner, newOwnerName, LandConfig.maxClaimsPerPlayer(), reference);
-    }
+   public static UUID governmentOwnerId() {
+      return GovernmentOwner.ID;
+   }
 
-    /**
-     * Carve chunks the actor owns into a new parcel they still own.
-     * One chunk of the source parcel has to remain.
-     */
-    public static ClaimMap.Result split(MinecraftServer server, UUID actor, List<ClaimKey> chunks, String newName) {
-        Objects.requireNonNull(actor, "actor");
-        Objects.requireNonNull(chunks, "chunks");
-        return saved(server).split(actor, chunks, newName);
-    }
+   @Nullable
+   public static ParcelInfo governmentSaleScope(MinecraftServer var0, UUID var1, UUID var2) {
+      if (var0 != null && var0.isOnThread() && var1 != null && var2 != null) {
+         ServerPlayerEntity var3 = var0.getPlayerManager().getPlayer(var1);
+         if (var3 != null && var3.hasPermissionLevel(2)) {
+            ParcelInfo var4 = claims(var0).info(var2);
+            return var4 != null && GovernmentOwner.is(var4.owner()) ? var4 : null;
+         } else {
+            return null;
+         }
+      } else {
+         return null;
+      }
+   }
 
-    /**
-     * Move a parcel to {@code newOwner} without the current owner acting.
-     * When {@code respectLimit} is false the chunk cap is not applied.
-     */
-    public static ClaimMap.Result seizeParcel(MinecraftServer server, UUID parcelId, UUID newOwner, String newOwnerName, boolean respectLimit, String reference) {
-        Objects.requireNonNull(parcelId, "parcel");
-        Objects.requireNonNull(newOwner, "newOwner");
-        int maxClaims = respectLimit ? LandConfig.maxClaimsPerPlayer() : 0;
-        return saved(server).seizeParcel(parcelId, newOwner, newOwnerName, maxClaims, reference);
-    }
+   public static List<ClaimKey> checkedInitialSelection(MinecraftServer var0, String var1, int[] var2) {
+      if (var0 != null && var0.isOnThread()) {
+         return List.copyOf(initialKeys(var0, var1, var2, true));
+      } else {
+         throw new IllegalArgumentException("thread");
+      }
+   }
 
-    public static ClaimMap.Result seizeChunk(MinecraftServer server, String dimension, int chunkX, int chunkZ, UUID newOwner, String newOwnerName, boolean respectLimit, String reference) {
-        Objects.requireNonNull(newOwner, "newOwner");
-        int maxClaims = respectLimit ? LandConfig.maxClaimsPerPlayer() : 0;
-        return saved(server).seizeChunk(dimension, chunkX, chunkZ, newOwner, newOwnerName, maxClaims, reference);
-    }
+   public static String initialGrantCheck(MinecraftServer var0, UUID var1, String var2, int[] var3) {
+      if (var0 != null && var0.isOnThread() && var1 != null && !GovernmentOwner.is(var1)) {
+         try {
+            List var4 = initialKeys(var0, var2, var3, true);
+            String var5 = claims(var0).checkInitialGrant(var4, var1, LandConfig.maxClaimsPerPlayer());
+            return var5.equals("ok") ? "ok" : "rejected:" + var5;
+         } catch (IllegalArgumentException var6) {
+            return "rejected:" + var6.getMessage();
+         }
+      } else {
+         return "rejected:thread_or_buyer";
+      }
+   }
 
-    public static void registerGate(ClaimGate gate) {
-        ClaimGates.register(gate);
-    }
+   public static String initialGrant(MinecraftServer var0, UUID var1, String var2, int[] var3, String var4) {
+      if (var0 != null && var0.isOnThread() && var1 != null && !GovernmentOwner.is(var1)) {
+         if (var4 != null && !var4.isBlank() && var4.length() <= 160) {
+            boolean var5 = !saved(var0).initialGrantStatus(var4).equals("missing");
 
-    public static void registerListener(LandListener listener) {
-        LandEvents.register(listener);
-    }
+            try {
+               List<ClaimKey> var6 = initialKeys(var0, var2, var3, !var5);
+               StringBuilder var7 = new StringBuilder(var1.toString()).append('|').append(var2);
 
-    private static ClaimSavedData saved(MinecraftServer server) {
-        return ClaimSavedData.get(Objects.requireNonNull(server, "server"));
-    }
+               for (ClaimKey var8 : var6) {
+                  var7.append('|').append(var8.chunkX()).append(',').append(var8.chunkZ());
+               }
 
-    private static ClaimMap claims(MinecraftServer server) {
-        return saved(server).claims();
-    }
+               return saved(var0).initialGrant(var1, var6, var7.toString(), var4);
+            } catch (IllegalArgumentException var10) {
+               return var5 ? "conflict" : "rejected:" + var10.getMessage();
+            }
+         } else {
+            return "rejected:reference";
+         }
+      } else {
+         return "rejected:thread_or_buyer";
+      }
+   }
+
+   public static String initialGrantStatus(MinecraftServer var0, String var1) {
+      return var0 != null && var0.isOnThread() ? saved(var0).initialGrantStatus(var1) : "pending";
+   }
+
+   private static List<ClaimKey> initialKeys(MinecraftServer var0, String var1, int[] var2, boolean var3) {
+      if (var2 != null && var2.length != 0 && var2.length <= 2048 && var2.length % 2 == 0) {
+         ServerWorld var4 = var0.getWorld(RegistryKey.of(RegistryKeys.WORLD, new Identifier(var1)));
+         if (var4 == null && var3) {
+            throw new IllegalArgumentException("dimension");
+         } else {
+            ArrayList var5 = new ArrayList();
+
+            for (byte var6 = 0; var6 < var2.length; var6 += 2) {
+               int var7 = var2[var6];
+               int var8 = var2[var6 + 1];
+               if (var3
+                  && (
+                     var7 < -1875000
+                        || var7 >= 1875000
+                        || var8 < -1875000
+                        || var8 >= 1875000
+                        || !var4.getWorldBorder().contains(new BlockPos(var7 * 16, 0, var8 * 16))
+                        || !var4.getWorldBorder().contains(new BlockPos(var7 * 16 + 15, 0, var8 * 16 + 15))
+                  )) {
+                  throw new IllegalArgumentException("world_border");
+               }
+
+               var5.add(new ClaimKey(var1, var7, var8));
+            }
+
+            var5.sort(Comparator.comparingInt(ClaimKey::chunkX).thenComparingInt(ClaimKey::chunkZ));
+            if (new HashSet(var5).size() != var5.size()) {
+               throw new IllegalArgumentException("duplicate");
+            } else {
+               return var5;
+            }
+         }
+      } else {
+         throw new IllegalArgumentException("selection");
+      }
+   }
+
+   public static String marketTransfer(MinecraftServer var0, UUID var1, UUID var2, String var3, UUID var4, String var5, int[] var6, boolean var7, String var8) {
+      if (var0 != null && var0.isOnThread()) {
+         if (var1 == null || var2 == null || var4 == null || var8 == null || var8.isBlank() || var8.length() > 160 || var1.equals(var2)) {
+            return "rejected:SELF";
+         } else if (var8.startsWith("bot-war:")) {
+            return "rejected:reference";
+         } else {
+            try {
+               return saved(var0).marketTransfer(var1, var2, var3, var4, initialKeys(var0, var5, var6, false), var7, var8);
+            } catch (IllegalArgumentException var9) {
+               return "pending";
+            }
+         }
+      } else {
+         return "pending";
+      }
+   }
+
+   @Nullable
+   public static ParcelInfo parcel(MinecraftServer var0, UUID var1) {
+      return claims(var0).info(var1);
+   }
+
+   @Nullable
+   public static ParcelInfo parcelAt(MinecraftServer var0, String var1, int var2, int var3) {
+      Claim var4 = claims(var0).get(var1, var2, var3);
+      return var4 == null ? null : claims(var0).info(var4.parcelId());
+   }
+
+   @Nullable
+   public static ParcelInfo parcelAtBlock(MinecraftServer var0, String var1, int var2, int var3) {
+      return parcelAt(var0, var1, var2 >> 4, var3 >> 4);
+   }
+
+   @Nullable
+   public static Claim claimAt(MinecraftServer var0, String var1, int var2, int var3) {
+      return claims(var0).get(var1, var2, var3);
+   }
+
+   public static List<ParcelInfo> parcelsOf(MinecraftServer var0, UUID var1) {
+      return claims(var0).parcelsOwnedBy(var1);
+   }
+
+   public static List<SaleInfo> sales(MinecraftServer var0) {
+      return claims(var0).sales();
+   }
+
+   public static int chunkCount(MinecraftServer var0, UUID var1) {
+      return claims(var0).parcelChunkCount(var1);
+   }
+
+   public static long blockCount(MinecraftServer var0, UUID var1) {
+      return claims(var0).parcelBlockCount(var1);
+   }
+
+   public static int ownedChunkCount(MinecraftServer var0, UUID var1) {
+      return claims(var0).countOwned(var1);
+   }
+
+   public static int ownedParcelCount(MinecraftServer var0, UUID var1) {
+      return claims(var0).countParcelsOwned(var1);
+   }
+
+   public static NbtCompound parcelFlags(MinecraftServer var0, UUID var1) {
+      return claims(var0).copyParcelFlags(var1);
+   }
+
+   public static boolean putParcelFlag(MinecraftServer var0, UUID var1, String var2, NbtElement var3) {
+      return saved(var0).putParcelFlag(var1, var2, var3);
+   }
+
+   public static void putChunkFlag(MinecraftServer var0, Claim var1, String var2, NbtElement var3) {
+      saved(var0).putFlag(var1, var2, var3);
+   }
+
+   public static ClaimMap.Result transferParcel(MinecraftServer var0, UUID var1, UUID var2, UUID var3, String var4, String var5) {
+      Objects.requireNonNull(var1, "actor");
+      Objects.requireNonNull(var2, "parcel");
+      Objects.requireNonNull(var3, "newOwner");
+      return saved(var0).transferParcel(var1, var2, var3, var4, LandConfig.maxClaimsPerPlayer(), var5);
+   }
+
+   public static ClaimMap.Result transferChunk(MinecraftServer var0, UUID var1, String var2, int var3, int var4, UUID var5, String var6, String var7) {
+      Objects.requireNonNull(var1, "actor");
+      Objects.requireNonNull(var5, "newOwner");
+      return saved(var0).transferChunk(var1, var2, var3, var4, var5, var6, LandConfig.maxClaimsPerPlayer(), var7);
+   }
+
+   public static ClaimMap.Result transferChunks(MinecraftServer var0, UUID var1, List<ClaimKey> var2, UUID var3, String var4, String var5) {
+      Objects.requireNonNull(var1, "actor");
+      Objects.requireNonNull(var2, "chunks");
+      Objects.requireNonNull(var3, "newOwner");
+      return saved(var0).transferChunks(var1, var2, var3, var4, LandConfig.maxClaimsPerPlayer(), var5);
+   }
+
+   public static ClaimMap.Result split(MinecraftServer var0, UUID var1, List<ClaimKey> var2, String var3) {
+      Objects.requireNonNull(var1, "actor");
+      Objects.requireNonNull(var2, "chunks");
+      return saved(var0).split(var1, var2, var3);
+   }
+
+   public static ClaimMap.Result seizeParcel(MinecraftServer var0, UUID var1, UUID var2, String var3, boolean var4, String var5) {
+      Objects.requireNonNull(var1, "parcel");
+      Objects.requireNonNull(var2, "newOwner");
+      int var6 = var4 ? LandConfig.maxClaimsPerPlayer() : 0;
+      return saved(var0).seizeParcel(var1, var2, var3, var6, var5);
+   }
+
+   public static ClaimMap.Result seizeChunk(MinecraftServer var0, String var1, int var2, int var3, UUID var4, String var5, boolean var6, String var7) {
+      Objects.requireNonNull(var4, "newOwner");
+      int var8 = var6 ? LandConfig.maxClaimsPerPlayer() : 0;
+      return saved(var0).seizeChunk(var1, var2, var3, var4, var5, var8, var7);
+   }
+
+   public static void registerGate(ClaimGate var0) {
+      ClaimGates.register(var0);
+   }
+
+   public static void registerListener(LandListener var0) {
+      LandEvents.register(var0);
+   }
+
+   private static ClaimSavedData saved(MinecraftServer var0) {
+      return ClaimSavedData.get(Objects.requireNonNull(var0, "server"));
+   }
+
+   private static ClaimMap claims(MinecraftServer var0) {
+      return saved(var0).claims();
+   }
+
+   public static final class CapturePermit {
+      private final UUID actor;
+      private final UUID winner;
+      private final UUID expectedParcel;
+      private final UUID operation;
+      private final String winnerName;
+      private final ClaimKey key;
+
+      private CapturePermit(UUID var1, UUID var2, String var3, ClaimKey var4, UUID var5, UUID var6) {
+         this.actor = var1;
+         this.winner = var2;
+         this.winnerName = var3;
+         this.key = var4;
+         this.expectedParcel = var5;
+         this.operation = var6;
+      }
+
+      public UUID actor() {
+         return this.actor;
+      }
+
+      public UUID winner() {
+         return this.winner;
+      }
+
+      public String winnerName() {
+         return this.winnerName;
+      }
+
+      public ClaimKey key() {
+         return this.key;
+      }
+
+      public UUID expectedParcel() {
+         return this.expectedParcel;
+      }
+
+      public UUID operation() {
+         return this.operation;
+      }
+   }
+
+   @FunctionalInterface
+   public interface OccupationBuildGuard {
+      boolean deny(ServerPlayerEntity var1, ServerWorld var2, BlockPos var3);
+   }
+
+   private record OwnerIndex(int revision, String dimension, int radius, NearbyOwners.Index index) {
+   }
+
+   @FunctionalInterface
+   public interface WarBreak {
+      boolean allow(ServerPlayerEntity var1, ServerWorld var2, BlockPos var3, UUID var4, BlockState var5);
+   }
+
+   @FunctionalInterface
+   public interface WarCapture {
+      boolean allow(ServerPlayerEntity var1, ServerWorld var2, BlockPos var3, UUID var4, UUID var5);
+   }
 }

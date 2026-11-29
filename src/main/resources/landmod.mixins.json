@@ -5,7 +5,8 @@
   "compatibilityLevel": "JAVA_17",
   "plugin": "dev.jdguo.land.mixin.LandMixinPlugin",
   "mixins": [
-    "ExplosionMixin"
+    "ExplosionMixin",
+    "BlockItemPlacementMixin"
   ],
   "client": [
     "client.WorldMapRegistryMixin",
@@ -13,5 +14,6 @@
   ],
   "injectors": {
     "defaultRequire": 1
-  }
+  },
+  "refmap": "landmod-refmap.json"
 }
