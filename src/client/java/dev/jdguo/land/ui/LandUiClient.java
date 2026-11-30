@@ -50,7 +50,7 @@ public final class LandUiClient implements ClientModInitializer {
             LandQuotes.tick(client);
             while (open.wasPressed()) {
                 if (client.player == null || !ClientPlayNetworking.canSend(LandTrade.CHANNEL)) continue;
-                client.setScreen(new LandBoardScreen(client.currentScreen));
+                client.setScreen(new LandOverviewScreen(client.currentScreen));
             }
         });
     }

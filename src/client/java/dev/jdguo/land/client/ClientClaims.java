@@ -36,6 +36,8 @@ public final class ClientClaims {
         return view.regionHash(dimension, regionX, regionZ);
     }
 
+    public static boolean synchronizedSnapshot() { return view != View.EMPTY; }
+
     public static int generation() {
         return view.generation;
     }
@@ -46,6 +48,14 @@ public final class ClientClaims {
 
     public static List<Entry> parcelEntries(String dimension, UUID parcelId) {
         return view.parcelEntries(dimension, parcelId);
+    }
+
+    /** Owned entries from the active server snapshot, grouped by parcel in the caller. */
+    public static List<Entry> owned(String dimension, UUID owner) {
+        return view.chunks.getOrDefault(dimension, Map.of()).values().stream()
+                .filter(entry -> owner.equals(entry.owner()))
+                .sorted(Comparator.comparing(Entry::name).thenComparing(Entry::parcelId)
+                        .thenComparingInt(Entry::chunkX).thenComparingInt(Entry::chunkZ)).toList();
     }
 
     public record Entry(int chunkX, int chunkZ, UUID owner, String ownerName, String name, UUID parcelId) {
