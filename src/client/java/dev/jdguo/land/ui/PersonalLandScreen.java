@@ -107,7 +107,9 @@ public final class PersonalLandScreen extends Screen {
     @Override public boolean shouldPause(){return false;}
     @Override public void close(){client.setScreen(parent);}
     @Override public void render(DrawContext ctx,int mx,int my,float delta){
-        renderBackground(ctx);int w=Math.min(280,width-24),x=(width-w)/2;
+        renderBackground(ctx);
+        int cardWidth = Math.min(280,width-24);
+        LandPanel.frame(ctx, (width-cardWidth)/2-8, 4, cardWidth+16, height-3);int w=Math.min(280,width-24),x=(width-w)/2;
         ctx.drawTextWithShadow(textRenderer,title,x,12,0xFFFFFF);
         String status=ownsSelection()?"当前选中自己的 "+LandPick.selected().size()+" 个区块":"请先在地图选中自己的领地";
         ctx.drawTextWithShadow(textRenderer,textRenderer.trimToWidth(status,w),x,34,0xDDDDDD);

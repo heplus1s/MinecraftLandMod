@@ -108,6 +108,8 @@ public final class LandManageScreen extends Screen {
     @Override public void close() { client.setScreen(parent); }
     @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderBackground(context);
+        int cardWidth = Math.min(260, width - 24);
+        LandPanel.frame(context, (width-cardWidth)/2-8, 4, cardWidth+16, height-3);
         if (!LandQuotes.canManage()) { super.render(context, mouseX, mouseY, delta); return; }
         if (width < 280 || height < 250) {
             context.drawTextWithShadow(textRenderer, "请调小界面尺寸后设置（至少 280 × 250）", 8, 40, 0xFFFFAA);

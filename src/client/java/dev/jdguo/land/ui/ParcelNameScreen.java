@@ -115,6 +115,8 @@ public final class ParcelNameScreen extends Screen {
     @Override public void close() { client.setScreen(parent); }
     @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderBackground(context);
+        int cardWidth = Math.max(100, Math.min(280, width - 24));
+        LandPanel.frame(context, (width-cardWidth)/2-8, 4, cardWidth+16, height-3);
         int w = Math.max(100, Math.min(280, width - 24)), x = (width - w) / 2;
         int y = Math.max(30, height / 2 - 35);
         context.drawTextWithShadow(textRenderer, title, x, y - 20, 0xFFFFFF);

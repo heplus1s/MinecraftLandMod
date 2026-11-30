@@ -186,9 +186,8 @@ public final class LandOverviewScreen extends Screen {
     @Override public void render(DrawContext context,int mx,int my,float delta) {
         renderBackground(context);
         int x = panelX+8;
-        context.fill(panelX,5,panelX+panelWidth,height-2,0xEF121821);
-        context.drawBorder(panelX,5,panelWidth,height-7,0xFF384657);
-        context.fill(x,26,panelX+panelWidth-8,62,0xFF202D3B);
+        LandPanel.frame(context,panelX,5,panelWidth,height-2);
+        LandPanel.inset(context,x,26,panelWidth-16,36);
         context.drawTextWithShadow(textRenderer,title,x,12,0xFFE6F2FF);
         line(context,"脚下区块：" + (standing==null?"未确认":coords(standing)) + " · " + status(standing),x+5,31,0xFFEBF4FF);
         line(context,standing==null?"等待服务器世界确认":standing.dimension() + " · " + LandQuotes.summary(),x+5,46,0xFFACBED3);

@@ -125,6 +125,8 @@ public final class LandBoardScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderBackground(context);
+        int cardWidth = width - 24;
+        LandPanel.frame(context, (width-cardWidth)/2-8, 4, cardWidth+16, height-3);
 
         int span = RADIUS * 2 + 1;
 

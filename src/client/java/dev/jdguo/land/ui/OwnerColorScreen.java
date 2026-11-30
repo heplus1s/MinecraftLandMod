@@ -58,7 +58,9 @@ public final class OwnerColorScreen extends Screen {
     @Override public boolean shouldPause(){return false;}
     @Override public void close(){pending=false;client.setScreen(currentContext()?parent:null);}
     @Override public void render(DrawContext ctx,int mouseX,int mouseY,float delta){
-        renderBackground(ctx);int w=Math.max(140,Math.min(280,width-24)),x=(width-w)/2;
+        renderBackground(ctx);
+        int cardWidth = Math.max(140,Math.min(280,width-24));
+        LandPanel.frame(ctx, (width-cardWidth)/2-8, 4, cardWidth+16, height-3);int w=Math.max(140,Math.min(280,width-24)),x=(width-w)/2;
         ctx.drawTextWithShadow(textRenderer,title,x,10,0xFFFFFF);
         int rgb=client.player==null?0x35D06A:ClientOwnerColors.rgb(client.player.getUuid());
         ctx.drawTextWithShadow(textRenderer,"当前："+OwnerColorPalette.hex(rgb)+" · 输入六位 HEX",x,28,0xCCCCCC);

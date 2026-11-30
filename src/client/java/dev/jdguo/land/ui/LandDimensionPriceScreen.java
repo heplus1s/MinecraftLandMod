@@ -116,6 +116,8 @@ public final class LandDimensionPriceScreen extends Screen {
 
     @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderBackground(context);
+        int cardWidth = formWidth();
+        LandPanel.frame(context, (width-cardWidth)/2-8, 4, cardWidth+16, height-3);
         int w = formWidth(), x = (width - w) / 2;
         if (save == null) {
             context.drawTextWithShadow(textRenderer, LandQuotes.canManage() ? "界面至少需要 270 × 186" : "无管理员权限", 8, 36, 0xFFFFAA);

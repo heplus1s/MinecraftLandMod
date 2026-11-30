@@ -218,9 +218,19 @@ final class GovernmentLandScreen extends Screen {
         }
         refreshButtons();
     }
+    @Override public boolean mouseScrolled(double x, double y, double amount) {
+        if (LandQuotes.canManage() && !waiting && tab != 0 && parcel != null && count > 1 && y >= 68 && y < 96 && amount != 0) {
+            int nextPage = page + (amount < 0 ? 1 : -1);
+            if (nextPage >= 0 && nextPage < count) read(nextPage);
+            return true;
+        }
+        return super.mouseScrolled(x,y,amount);
+    }
     @Override public void close() { clearPreview(); waiting = false; client.setScreen(parent); }
     @Override public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         renderBackground(ctx);
+        int cardWidth = Math.min(360, width - 24);
+        LandPanel.frame(ctx, (width-cardWidth)/2-8, 4, cardWidth+16, height-3);
         if (width < 280 || height < 236) {
             ctx.drawTextWithShadow(textRenderer, "请调小界面缩放后重试（至少 280×236）", 8, 42, 0xFFFFAA);
             super.render(ctx, mouseX, mouseY, delta); return;
@@ -228,6 +238,7 @@ final class GovernmentLandScreen extends Screen {
         if (!LandQuotes.canManage()) { super.render(ctx, mouseX, mouseY, delta); return; }
         int w = Math.min(360, width - 24), x = (width - w) / 2;
         line(ctx, x, 8, w, "用地所有者模式 · 服务器用地仅限管理员", 0xFFFFFF);
+        LandPanel.inset(ctx,x-3,67,w+6,28);
         if (tab == 0) {
             line(ctx, x, 70, w, "地图选中 " + LandPick.selected().size() + " 块；仅登记无主地。", 0xDDDDDD);
             line(ctx, x, 82, w, "不扣款；默认不开放公众权限。", 0xDDDDDD);
@@ -244,6 +255,8 @@ final class GovernmentLandScreen extends Screen {
         line(ctx, x, 182, w, first, 0xFFFF99);
         line(ctx, x, 194, w, note.substring(first.length()), 0xFFFF99);
         super.render(ctx, mouseX, mouseY, delta);
+        if (parcel != null && tab != 0 && mouseX >= x && mouseX < x+w && mouseY >= 67 && mouseY < 95)
+            ctx.drawTooltip(textRenderer, Text.literal("滚轮翻阅服务器宗地（" + (page+1) + "/" + count + "）；已有预览会清除。"),mouseX,mouseY);
     }
     private void line(DrawContext ctx, int x, int y, int w, String value, int color) {
         ctx.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(value, w), x, y, color);

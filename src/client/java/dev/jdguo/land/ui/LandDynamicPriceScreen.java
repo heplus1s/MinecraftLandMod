@@ -34,27 +34,31 @@ public final class LandDynamicPriceScreen extends Screen {
 
     public LandDynamicPriceScreen(Screen parent) { super(Text.literal("动态地价设置")); this.parent = parent; }
 
+    private int formWidth() { return Math.min(430, width - 24); }
+    private int cellWidth() { return (formWidth()-6)/2; }
+    private int footer() { return Math.min(height-40,160); }
     @Override protected void init() {
-        if (!LandQuotes.canManage() || width < 280 || height < 274) {
+        if (!LandQuotes.canManage() || width < 280 || height < 180) {
             addDrawableChild(ButtonWidget.builder(Text.literal("返回"), button -> close()).dimensions(8, 8, 80, 20).build());
             return;
         }
-        int w = Math.min(300, width - 24), x = (width - w) / 2;
+        int w = formWidth(), x = (width - w) / 2;
         enabledButton = addDrawableChild(ButtonWidget.builder(Text.literal("动态地价：关闭"), button -> {
             enabled = !enabled; updateToggle();
-        }).dimensions(x, 46, w, 20).build());
+        }).dimensions(x, 30, w, 20).build());
         for (int i = 0; i < KEYS.length; i++) {
-            values[i] = new TextFieldWidget(textRenderer, x + w - 70, 68 + i * 20, 70, 18, Text.literal(LABELS[i]));
+            values[i] = new TextFieldWidget(textRenderer, x + (i % 2)*(cellWidth()+6) + cellWidth()-44,
+                    54 + (i / 2)*21, 44, 18, Text.literal(LABELS[i]));
             values[i].setMaxLength(5);
             values[i].setTextPredicate(value -> value.matches("[0-9]*"));
-            values[i].setTooltip(Tooltip.of(Text.literal(TIPS[i])));
+            values[i].setTooltip(Tooltip.of(Text.literal(LABELS[i] + "：" + TIPS[i])));
             values[i].setText(DEFAULTS[i]);
             addDrawableChild(values[i]);
         }
         int third = (w - 8) / 3;
-        addDrawableChild(ButtonWidget.builder(Text.literal("保存"), button -> save()).dimensions(x, 214, third, 20).build());
-        readButton = addDrawableChild(ButtonWidget.builder(Text.literal("读取"), button -> request()).dimensions(x + third + 4, 214, third, 20).build());
-        backButton = addDrawableChild(ButtonWidget.builder(Text.literal("返回"), button -> close()).dimensions(x + (third + 4) * 2, 214, w - (third + 4) * 2, 20).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("保存"), button -> save()).dimensions(x, footer(), third, 20).build());
+        readButton = addDrawableChild(ButtonWidget.builder(Text.literal("读取"), button -> request()).dimensions(x + third + 4, footer(), third, 20).build());
+        backButton = addDrawableChild(ButtonWidget.builder(Text.literal("返回"), button -> close()).dimensions(x + (third + 4) * 2, footer(), w - (third + 4) * 2, 20).build());
         values[DENSITY].visible = false;
         request();
     }
@@ -101,18 +105,19 @@ public final class LandDynamicPriceScreen extends Screen {
     @Override public void close() { client.setScreen(parent); }
     @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderBackground(context);
-        if (!LandQuotes.canManage() || width < 280 || height < 274) {
-            String hint = LandQuotes.canManage() ? "请调小界面尺寸（至少 280×274）" : "无管理员权限";
+        LandPanel.frame(context,(width-formWidth())/2-8,4,formWidth()+16,height-3);
+        if (!LandQuotes.canManage() || width < 280 || height < 180) {
+            String hint = LandQuotes.canManage() ? "请调小界面尺寸（至少 280×180）" : "无管理员权限";
             context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(hint, Math.max(1, width - 16)), 8, 40, 0xFFFFAA);
             super.render(context, mouseX, mouseY, delta); return;
         }
-        int w = Math.min(300, width - 24), x = (width - w) / 2;
+        int w = formWidth(), x = (width - w) / 2;
         context.drawTextWithShadow(textRenderer, "管理员 · 动态地价", x, 15, 0xFFFFFF);
-        context.drawTextWithShadow(textRenderer, "100 基点 = 1%；不按建设量计价", x, 31, 0xCCCCCC);
+
         for (int i = 0; i < LABELS.length; i++) if (i != DENSITY || densitySupported)
-            context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(LABELS[i], w - 78), x, 73 + i * 20, 0xDDDDDD);
-        context.drawTextWithShadow(textRenderer, "仅影响系统报价，二手挂牌价由卖家确认", x, 240, 0xAAAAAA);
-        context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(message, width - 24), 12, 256, 0xFFFFAA);
+            context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(LABELS[i], cellWidth()-49), x+(i%2)*(cellWidth()+6), 59+(i/2)*21, 0xDDDDDD);
+        context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth(message, w), x, footer()+25, 0xFFFFAA);
+        if (height >= 220) context.drawTextWithShadow(textRenderer, "100 基点 = 1%；只影响系统报价，不改变二手挂牌价", x, footer()+39, 0xAAAAAA);
         super.render(context, mouseX, mouseY, delta);
     }
 }

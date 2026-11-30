@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.tooltip.Tooltip;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
@@ -55,8 +56,8 @@ public final class ClaimPermissionsScreen extends Screen {
         name = new TextFieldWidget(textRenderer, x, 54, w, 20, Text.literal("玩家名称"));
         name.setMaxLength(16); name.setText(draft); addDrawableChild(name);
         int bw = (w - 8) / 3;
-        add = addDrawableChild(ButtonWidget.builder(Text.literal("添加成员"), b -> send(1)).dimensions(x, 80, bw, 20).build());
-        remove = addDrawableChild(ButtonWidget.builder(Text.literal("移除成员"), b -> send(2)).dimensions(x + bw + 4, 80, bw, 20).build());
+        add = addDrawableChild(ButtonWidget.builder(Text.literal("添加成员"), b -> send(1)).dimensions(x, 80, bw, 20).tooltip(Tooltip.of(Text.literal("添加此玩家到当前区块成员名单"))).build());
+        remove = addDrawableChild(ButtonWidget.builder(Text.literal("移除成员"), b -> send(2)).dimensions(x + bw + 4, 80, bw, 20).tooltip(Tooltip.of(Text.literal("仅移除当前区块的成员权限"))).build());
         refresh = addDrawableChild(ButtonWidget.builder(Text.literal("刷新"), b -> send(0)).dimensions(x + 2 * (bw + 4), 80, bw, 20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("返回"), b -> close()).dimensions(x, height - 26, w, 20).build());
         if (!requested && target != null) { requested = true; send(0); }
@@ -83,12 +84,16 @@ public final class ClaimPermissionsScreen extends Screen {
         updateButtons();
     }
     @Override public boolean mouseScrolled(double x, double y, double amount) {
+        int w = Math.min(310, width - 24), left = (width-w)/2;
+        if (x < left || x >= left+w || y < 106 || y >= height-34) return super.mouseScrolled(x,y,amount);
         scroll = Math.max(0, scroll - (int) Math.signum(amount) * 2); return true;
     }
     @Override public boolean shouldPause() { return false; }
     @Override public void close() { client.setScreen(parent); }
     @Override public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         renderBackground(ctx);
+        int cardWidth = Math.min(310, width - 24);
+        LandPanel.frame(ctx, (width-cardWidth)/2-8, 4, cardWidth+16, height-3);
         int w = Math.min(310, width - 24), x = (width - w) / 2;
         ctx.drawTextWithShadow(textRenderer, title, x, 14, 0xFFFFFF);
         String location = target == null ? "未选中单个区块" : "区块 " + target.chunkX() + ", " + target.chunkZ();
@@ -96,9 +101,16 @@ public final class ClaimPermissionsScreen extends Screen {
         var lines = textRenderer.wrapLines(Text.literal(status + "\n成员：" + (members.isEmpty() ? "无" : members)), w);
         int count = Math.max(1, (height - 142) / 10);
         scroll = Math.min(scroll, Math.max(0, lines.size() - count));
+        LandPanel.inset(ctx,x-3,104,w+6,height-136);
         ctx.enableScissor(x, 108, x + w, Math.max(109, height - 34));
         for (int i = scroll; i < Math.min(lines.size(), scroll + count); i++) ctx.drawTextWithShadow(textRenderer, lines.get(i), x, 108 + (i - scroll) * 10, 0xFFFFAA);
         ctx.disableScissor();
+        if (lines.size()>count && height>147) {
+            int track=height-142, handle=Math.max(5,track*count/lines.size());
+            int top=108+(track-handle)*scroll/(lines.size()-count);
+            ctx.fill(x+w,108,x+w+2,108+track,0xFF354150);
+            ctx.fill(x+w,top,x+w+2,top+handle,0xFF86A9CF);
+        }
         super.render(ctx, mouseX, mouseY, delta);
     }
 }
