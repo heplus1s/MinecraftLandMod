@@ -21,6 +21,8 @@ public final class LandMod implements ModInitializer {
         LandConfig.load();
         LandCommands.register();
         ClaimProtection.register();
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(
+            dev.jdguo.land.api.LandApi::tickConstructionPermits);
         ClaimSync.register();
         dev.jdguo.land.network.ColorSync.register();
         dev.jdguo.land.network.ParcelRename.register();

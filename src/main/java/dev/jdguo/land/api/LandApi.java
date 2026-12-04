@@ -88,6 +88,89 @@ public final class LandApi {
    }
    private static final ThreadLocal<Boolean> CAPTURING = new ThreadLocal<>();
 
+
+   /** Register the authoritative war/occupation adapter. PEACEFUL must exclude active war, occupation,
+    * pending capture and contested ownership for both parties and the target. Missing authority denies. */
+   @FunctionalInterface public interface PeaceAuthority {
+      ClaimMap.PeaceState state(MinecraftServer server, UUID seller, UUID buyer, String dimension, int x, int z);
+   }
+   /** Must verify an active project, exact blueprint/parties/deadline and contracted Bot identity.
+    * Called at grant and every placement. Completion/cancellation must also call revokeConstructionPermit. */
+   @FunctionalInterface public interface ConstructionContractAuthority {
+      boolean active(MinecraftServer server, dev.jdguo.land.claim.ConstructionPermits.Permit permit);
+   }
+   private static volatile PeaceAuthority peaceAuthority;
+   private static volatile ConstructionContractAuthority constructionAuthority;
+   public static synchronized boolean registerPeaceAuthority(PeaceAuthority authority) {
+      if(authority==null || peaceAuthority!=null) return false;
+      peaceAuthority=authority; return true;
+   }
+   public static synchronized boolean registerConstructionContractAuthority(ConstructionContractAuthority authority) {
+      if(authority==null || constructionAuthority!=null) return false;
+      constructionAuthority=authority; return true;
+   }
+   public static ClaimMap.Result transferIndependentSingleChunkPeaceful(MinecraftServer server, UUID actor,
+         UUID seller, UUID buyer, String buyerName, String dimension, int chunkX, int chunkZ, String reference) {
+      if(server==null || !server.isOnThread())
+         return new ClaimMap.Result(ClaimMap.Denial.INVALID_ARGUMENT,null,"thread");
+      ClaimMap.Result result=claims(server).transferIndependentSingleChunkPeaceful(actor,seller,buyer,buyerName,
+         dimension,chunkX,chunkZ,reference,LandConfig.maxClaimsPerPlayer(),
+         () -> peaceAuthority==null ? ClaimMap.PeaceState.UNKNOWN :
+            peaceAuthority.state(server,seller,buyer,dimension,chunkX,chunkZ));
+      if(result.succeeded()) {
+         saved(server).markDirty();
+         dev.jdguo.land.network.ClaimSync.broadcast(server);
+      }
+      return result;
+   }
+   private static boolean validConstructionContract(MinecraftServer server,
+         dev.jdguo.land.claim.ConstructionPermits.Permit permit) {
+      try { return constructionAuthority!=null && constructionAuthority.active(server,permit); }
+      catch(RuntimeException | LinkageError failure) { return false; }
+   }
+   /** Deadline uses overworld total world time (getTime), which survives reload. Bounds are inclusive. */
+   public static boolean grantConstructionPermit(MinecraftServer server, String contractId, UUID owner,
+         UUID contractor, String dimension, BlockPos min, BlockPos max, long expiresAtTick, String reference) {
+      if(server==null || !server.isOnThread()) return false;
+      var permit=new dev.jdguo.land.claim.ConstructionPermits.Permit(contractId,owner,contractor,dimension,
+         min,max,expiresAtTick,reference);
+      boolean granted=claims(server).constructionPermits().grant(claims(server),permit,server.getOverworld().getTime(),
+         p -> validConstructionContract(server,p));
+      if(granted) saved(server).markDirty();
+      return granted;
+   }
+   public static boolean revokeConstructionPermit(MinecraftServer server,String contractId,String reason) {
+      if(server==null || !server.isOnThread()) return false;
+      boolean revoked=claims(server).constructionPermits().revoke(contractId,reason);
+      if(revoked) saved(server).markDirty();
+      return revoked;
+   }
+   public static String constructionPermitStatus(MinecraftServer server,String contractId) {
+      if(server==null || !server.isOnThread()) return "unavailable";
+      String status=claims(server).constructionPermits().status(claims(server),contractId,
+         server.getOverworld().getTime(),p -> validConstructionContract(server,p));
+      saved(server).markDirty();
+      return status;
+   }
+   public static void tickConstructionPermits(MinecraftServer server) {
+      if(server==null || !server.isOnThread()) return;
+      if(claims(server).constructionPermits().refresh(claims(server),server.getOverworld().getTime(),
+            p -> validConstructionContract(server,p))) saved(server).markDirty();
+   }
+   /** Placement only. Never use this for breaking, interaction, or general terrain permission. */
+   public static boolean allowsConstructionPlacement(ServerWorld world, UUID contractor, BlockPos pos) {
+      if(world==null || contractor==null || pos==null) return false;
+      MinecraftServer server=world.getServer();
+      if(server==null || !server.isOnThread() || server.getWorld(world.getRegistryKey())!=world
+          || world.isOutOfHeightLimit(pos) || !world.getWorldBorder().contains(pos)
+          || !world.getChunkManager().isChunkLoaded(pos.getX()>>4,pos.getZ()>>4)) return false;
+      boolean allowed=claims(server).constructionPermits().allowsPlacement(claims(server),contractor,
+         world.getRegistryKey().getValue().toString(),pos,world.getBlockState(pos).isReplaceable(),
+         server.getOverworld().getTime(),p -> validConstructionContract(server,p));
+      saved(server).markDirty();
+      return allowed;
+   }
+
    private LandApi() {
    }
 

@@ -211,9 +211,9 @@ public final class ClaimProtection {
 
                BlockState var14 = var10000;
                boolean var17 = var14 != null && var14.get(ChestBlock.CHEST_TYPE) != ChestType.SINGLE;
-               if (!allows(var4, var11)
-                  || var13 && !allows(var4, var11.offset(var0.getHorizontalFacing()))
-                  || var17 && !allows(var4, var11.offset(ChestBlock.getFacing(var14)))) {
+               if (!allowsPlacement(var4, var11)
+                  || var13 && !allowsPlacement(var4, var11.offset(var0.getHorizontalFacing()))
+                  || var17 && !allowsPlacement(var4, var11.offset(ChestBlock.getFacing(var14)))) {
                   tell(var4);
                   return ActionResult.FAIL;
                }
@@ -232,6 +232,15 @@ public final class ClaimProtection {
       } else {
          return ActionResult.PASS;
       }
+   }
+
+   public static boolean allowsPlacement(ServerPlayerEntity actor, BlockPos pos) {
+      if(allows(actor,pos)) return true;
+      return actor.getWorld() instanceof ServerWorld world
+         && actor.getServer()!=null && actor.getServer().isOnThread()
+         && actor.getServer().getPlayerManager().getPlayer(actor.getUuid())==actor && actor.isAlive()
+         && !occupationDeniesPlacement(world,actor,pos)
+         && LandApi.allowsConstructionPlacement(world,actor.getUuid(),pos);
    }
 
    public static boolean allows(ServerPlayerEntity var0, BlockPos var1) {

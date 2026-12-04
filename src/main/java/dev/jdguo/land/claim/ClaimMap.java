@@ -30,7 +30,7 @@ import java.util.UUID;
 public final class ClaimMap {
     public static final int FORMAT = 2;
 
-    private static final Set<String> ROOT_KEYS = Set.of("Format", "Claims", "Parcels", "Sales");
+    private static final Set<String> ROOT_KEYS = Set.of("Format", "Claims", "Parcels", "Sales", "ConstructionPermits");
     private static final Set<String> CLAIM_KEYS = Set.of(
             "Dim", "X", "Z", "Owner", "OwnerName", "Name", "Members", "Flags", "Parcel");
     private static final Set<String> MEMBER_KEYS = Set.of("Id", "Name");
@@ -43,6 +43,9 @@ public final class ClaimMap {
 
     private final Map<ClaimKey, Claim> claims = new HashMap<>();
     private final Map<UUID, Parcel> parcels = new HashMap<>();
+    private final ConstructionPermits constructionPermits = new ConstructionPermits();
+    public ConstructionPermits constructionPermits() { return constructionPermits; }
+
     private final SaleBook sales = new SaleBook();
     private NbtCompound extraRoot = new NbtCompound();
     private int storedFormat = FORMAT;
@@ -414,6 +417,7 @@ public final class ClaimMap {
             return fail(Denial.GATE, claim, "");
         }
         UUID parcelId = claim.parcelId();
+        constructionPermits.ownerChanging(claim);
         claims.remove(claim.key());
         if (inParcel(parcelId).isEmpty()) {
             parcels.remove(parcelId);
@@ -543,12 +547,47 @@ public final class ClaimMap {
         for (Claim claim : moving) {
             claim.setParcel(created.id());
             claim.setName("");
+            constructionPermits.ownerChanging(claim);
             claim.setOwner(newOwner, ownerName);
             claim.clearMembers();
         }
         revision++;
         LandEvents.afterChunkTransfer(List.copyOf(moving), parcelId, info(created.id()), actor, newOwner, ref);
         return ok(moving.get(0));
+    }
+
+
+    /** The external war authority must positively attest PEACEFUL; unknown state denies. */
+    public enum PeaceState { PEACEFUL, WARTIME, CONTESTED, UNKNOWN }
+    public Result transferIndependentSingleChunkPeaceful(UUID actor, UUID seller, UUID buyer, String buyerName,
+            String dimension, int x, int z, String reference, int maxClaims,
+            java.util.function.Supplier<PeaceState> peace) {
+        if(actor==null || seller==null || buyer==null || dimension==null || dimension.isBlank()
+            || reference==null || reference.isBlank() || reference.length()>160 || reference.startsWith("bot-war:"))
+            return fail(Denial.INVALID_ARGUMENT,null,"arguments");
+        Claim c=get(dimension,x,z);
+        if(c==null) return fail(Denial.NOT_CLAIMED,null,"");
+        if(GovernmentOwner.is(c.owner()) || GovernmentOwner.is(buyer)) return fail(Denial.NOT_PRIVATE,c,"");
+        if(!seller.equals(actor) || !seller.equals(c.owner())) return fail(Denial.NOT_OWNER,c,"");
+        if(inParcel(c.parcelId()).size()!=1) return fail(Denial.NOT_SINGLE_CHUNK,c,"");
+        if(!adjacentOwnedParcels(seller,dimension,x,z).isEmpty()) return fail(Denial.CONTIGUOUS_HOMESTEAD,c,"");
+        PeaceState state;
+        try { state=peace==null ? PeaceState.UNKNOWN : peace.get(); }
+        catch(RuntimeException | LinkageError failure) { state=PeaceState.UNKNOWN; }
+        if(state==PeaceState.WARTIME) return fail(Denial.WARTIME,c,"");
+        if(state!=PeaceState.PEACEFUL) return fail(Denial.CONTESTED,c,"unconfirmed_peace");
+        // Existing war capture treats any claim/parcel flags or sale as locked. Preserve that conservative rule.
+        if(!c.flags().isEmpty() || !copyParcelFlags(c.parcelId()).isEmpty() || saleOf(c.parcelId())!=null)
+            return fail(Denial.CONTESTED,c,"locked");
+        int expected=revision;
+        return transferParcel(seller,c.parcelId(),buyer,buyerName,maxClaims,reference,()-> {
+            try {
+                return expected==revision && c==get(dimension,x,z) && seller.equals(c.owner()) && inParcel(c.parcelId()).size()==1
+                    && adjacentOwnedParcels(seller,dimension,x,z).isEmpty()
+                    && c.flags().isEmpty() && copyParcelFlags(c.parcelId()).isEmpty()
+                    && saleOf(c.parcelId())==null && peace.get()==PeaceState.PEACEFUL;
+            } catch(RuntimeException | LinkageError failure) { return false; }
+        });
     }
 
     public Result transferParcel(UUID actor, UUID parcelId, UUID newOwner, String newOwnerName, int maxClaims, String reference) {
@@ -587,6 +626,7 @@ public final class ClaimMap {
             return fail(Denial.GATE, all.get(0), "before_owner_change");
         }
         for (Claim claim : all) {
+            constructionPermits.ownerChanging(claim);
             claim.setOwner(newOwner, ownerName);
             claim.clearMembers();
         }
@@ -620,6 +660,7 @@ public final class ClaimMap {
         UUID previous = parcel.owner();
         List<Claim> all = inParcel(parcelId);
         for (Claim claim : all) {
+            constructionPermits.ownerChanging(claim);
             claim.setOwner(newOwner, ownerName);
             claim.clearMembers();
         }
@@ -657,6 +698,7 @@ public final class ClaimMap {
         Parcel created = createParcel("");
         claim.setParcel(created.id());
         claim.setName("");
+        constructionPermits.ownerChanging(claim);
         claim.setOwner(newOwner, ownerName);
         claim.clearMembers();
         revision++;
@@ -817,6 +859,7 @@ public final class ClaimMap {
         root.put("Parcels", parcelList);
         sales.prune(this);
         root.put("Sales", sales.toNbt());
+        root.put("ConstructionPermits", constructionPermits.toNbt());
         return root;
     }
 
@@ -852,6 +895,7 @@ public final class ClaimMap {
             }
         }
         map.normalizeParcels();
+        map.constructionPermits.read(nbt.getCompound("ConstructionPermits"));
         map.sales.read(nbt.getList("Sales", NbtElement.COMPOUND_TYPE));
         if (fileFormat < FORMAT || missingParcelIds > 0) {
             map.rewriteRequired = true;
@@ -1162,7 +1206,8 @@ public final class ClaimMap {
         NAME_INVALID,
         NOT_FOR_SALE,
         SALE_STALE,
-        WHOLE_ONLY
+        WHOLE_ONLY,
+        NOT_SINGLE_CHUNK, CONTIGUOUS_HOMESTEAD, WARTIME, CONTESTED, NOT_PRIVATE, INVALID_ARGUMENT
     }
 
     public record Result(Denial denial, @Nullable Claim claim, String subject) {
